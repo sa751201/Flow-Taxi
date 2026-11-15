@@ -3,6 +3,7 @@ import { getLineClient } from '../services/line-client.js';
 import { query } from '../db/index.js';
 import { env } from '../config/env.js';
 import { parseDriverRegistrationText } from '../services/driver-parser.js';
+import { parseCustomerOrderMessage } from '../services/order-parser.js';
 import { upsertDriver, getDriverById, addDriverCompensationPoint } from '../db/queries/drivers.js';
 import {
   createDriverRegisterFlexMessage,
@@ -1662,43 +1663,19 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
             continue;
           } else if (
             (text.includes('上車') || text.includes('1.')) &&
-            (text.includes('下車') || text.includes('2.'))
+            (text.includes('下車') || text.includes('2.')) ||
+            text.includes('乘車預約單')
           ) {
             // ==========================================
             // 乘客送出叫車資訊 (格式解析與派單)
             // ==========================================
-
-            // 萃取上車地點、下車地點、人數、乘車時間
-            let pickupAddr = '';
-            let dropoffAddr = '';
-            let passengerCount: number | undefined = undefined;
-            let scheduledTimeText: string | undefined = undefined;
-
-            const lines = text.split('\n');
-            for (const line of lines) {
-              const cleaned = line.trim();
-              if (cleaned.includes('上車地點') || cleaned.includes('上車：') || cleaned.includes('上車:')) {
-                pickupAddr = cleaned.replace(/^[0-9一二三四五六七八九十\.\s]*[上車地點]+[\s：:]*/, '').trim();
-              } else if (cleaned.includes('下車地點') || cleaned.includes('下車：') || cleaned.includes('下車:')) {
-                dropoffAddr = cleaned.replace(/^[0-9一二三四五六七八九十\.\s]*[下車地點]+[\s：:]*/, '').trim();
-              } else if (cleaned.includes('人數') && !cleaned.includes('乘車時間')) {
-                const countStr = cleaned.replace(/^[0-9一二三四五六七八九十\.\s]*[人數]+[\s：:]*/, '').trim();
-                const match = countStr.match(/\d+/);
-                if (match) passengerCount = parseInt(match[0], 10);
-              } else if (cleaned.includes('乘車時間')) {
-                const timeStr = cleaned.replace(/^[0-9一二三四五六七八九十\.\s]*[乘車時間]+[\s：:]*/, '').trim();
-                if (timeStr && !timeStr.includes('現在要車免填') && timeStr !== '免填') {
-                  scheduledTimeText = timeStr;
-                }
-              } else if (cleaned.includes('乘車時間與人數')) {
-                const oldStr = cleaned.replace(/^[0-9一二三四五六七八九十\.\s]*[乘車時間與人數]+[\s：:]*/, '').trim();
-                const match = oldStr.match(/\d+/);
-                if (match) passengerCount = parseInt(match[0], 10);
-                if (oldStr.includes('分') || oldStr.includes('點') || oldStr.includes(':')) {
-                  scheduledTimeText = oldStr;
-                }
-              }
-            }
+            const parsedOrder = parseCustomerOrderMessage(text);
+            const pickupAddr = parsedOrder.pickupAddress;
+            const dropoffAddr = parsedOrder.dropoffAddress || '';
+            const passengerCount = parsedOrder.passengerCount;
+            const scheduledTimeText = parsedOrder.scheduledTimeText;
+            const customerName = parsedOrder.customerName;
+            const customerNote = parsedOrder.note;
 
             // 需求 1: 這四個資訊中必填的只有 1.上車地點。
             // 如果沒填卻送出的話，1:1 OA 回覆請至少要填寫上車地點，並再次帶入空白的 [1-4] 點乘車資訊到輸入框中。
@@ -1750,13 +1727,14 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
             // 非同步進行 Geocoding、建單與群組廣播 (不卡住 reply)
             (async () => {
               try {
-                // 確保 customer 存在
+                // 確保 customer 存在 (若有填寫暱稱，自動更新顧客暱稱)
                 const customerId = userSource.userId;
                 try {
                   if (customerId && env.DATABASE_URL) {
+                    const displayName = customerName || 'LINE 乘客';
                     await query(
-                      `INSERT INTO customers (line_user_id, display_name) VALUES ($1, 'LINE 乘客') ON CONFLICT (line_user_id) DO NOTHING;`,
-                      [customerId]
+                      `INSERT INTO customers (line_user_id, display_name) VALUES ($1, $2) ON CONFLICT (line_user_id) DO UPDATE SET display_name = EXCLUDED.display_name WHERE customers.display_name = 'LINE 乘客' OR customers.display_name IS NULL;`,
+                      [customerId, displayName]
                     );
                   }
                 } catch (cErr: any) {
@@ -1812,6 +1790,13 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
                 const isReservation = Boolean(parsedReservation?.isReservation);
                 const effectiveScheduledText = parsedReservation?.formattedText || scheduledTimeText;
 
+                // 組合訂單備註 (包含乘客暱稱、預約時間、自填備註)
+                const noteParts: string[] = [];
+                if (customerName) noteParts.push(`乘客: ${customerName}`);
+                if (effectiveScheduledText) noteParts.push(`預約時間: ${effectiveScheduledText}`);
+                if (customerNote) noteParts.push(`備註: ${customerNote}`);
+                const finalOrderNote = noteParts.length > 0 ? noteParts.join(' | ') : undefined;
+
                 // 建立訂單 (status: pending)
                 const newOrder = await createOrder({
                   customer_id: customerId || 'UNKNOWN_CUSTOMER',
@@ -1827,7 +1812,7 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
                   distance_km: fareResult && fareResult.distanceKm ? fareResult.distanceKm : undefined,
                   fare: fareResult ? fareResult.estimatedFare : undefined,
                   fixed_route: fixedRoute || undefined,
-                  note: effectiveScheduledText ? `預約時間: ${effectiveScheduledText}` : undefined,
+                  note: finalOrderNote,
                 });
 
                 console.log(`[Line Webhook] 訂單 ${newOrder.id} 建立成功！(預約單: ${isReservation})`);
