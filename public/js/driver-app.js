@@ -1147,7 +1147,12 @@
     if (banner && addrEl) {
       addrEl.textContent = order.pickup_address || '新叫車訂單';
       if (distEl) {
-        distEl.textContent = order.distance_km ? `距離約 ${order.distance_km.toFixed(1)} km` : '1.5km 範圍內';
+        const dKm = order.distance_to_driver_km != null ? Number(order.distance_to_driver_km) : (order.distance_km != null ? Number(order.distance_km) : null);
+        if (dKm != null && !isNaN(dKm)) {
+          distEl.textContent = dKm < 1 ? `距離我 ${Math.round(dKm * 1000)} 公尺` : `距離我 ${dKm.toFixed(1)} 公里`;
+        } else {
+          distEl.textContent = '附近新訂單';
+        }
       }
       actionBtn.onclick = () => {
         banner.classList.add('-translate-y-full');
@@ -1305,12 +1310,12 @@
         const routeDistText = ord.distance_km ? `全程約 ${Math.round(Number(ord.distance_km))} 公里` : '';
         const fareText = ord.fare ? `$${ord.fare}` : (ord.fare_type === 'fixed' ? '一口價' : '跳錶計費');
 
-        // 乘客備註 (排除內部標記)
+        // 乘客備註 (過濾所有內部系統標記如 [LAST_BROADCAST:...]、[MOCK_SIMULATION_...] 等)
         let noteText = (ord.note || '')
-          .replace(/\[DRIVER_ARRIVED\]/g, '')
-          .replace(/\[SHORT_TRIP_FLAGGED\]/g, '')
-          .replace(/\[MOCK_SIMULATION_20261112\]/g, '')
-          .replace(/\[MOCK_SIMULATION_TEST\]/g, '')
+          .replace(/\[[A-Z0-9_]+(?::[^\]]*)?\]/g, '')
+          .replace(/\s*[·|]\s*$/g, '')
+          .replace(/^\s*[·|]\s*/g, '')
+          .replace(/\s{2,}/g, ' ')
           .trim();
 
         // 接單出價連結 (接單前無需導航按鈕，接到單後才需導航)
@@ -1320,7 +1325,7 @@
         const springDelayMs = Math.min(idx, 8) * 45;
 
         return `
-          <div class="rounded-3xl bg-[#141416] text-white ${activeSizeStyle.cardPadding} shadow-2xl border border-[#26262b] hover:border-[#383842] order-card-spring flex gap-3 items-stretch transition" style="animation-delay: ${springDelayMs}ms;">
+          <div class="rounded-3xl bg-[#141416] text-white ${activeSizeStyle.cardPadding} shadow-2xl border border-[#26262b] hover:border-[#383842] order-card-spring flex gap-3 items-stretch transition overflow-hidden" style="animation-delay: ${springDelayMs}ms;">
             <!-- 左側主要資訊區 (~75%) -->
             <div class="min-w-0 flex-1 flex flex-col justify-between space-y-2.5">
               <div class="space-y-2">
@@ -1373,11 +1378,11 @@
                   ${(ord.passenger_count || ord.passengers) ? `<span class="text-neutral-400">· 乘客 ${ord.passenger_count || ord.passengers} 人</span>` : ''}
                 </div>
 
-                <!-- 醒目備註 (Amber Accent 高對比警示框，支援換行完整顯示行李件數與航班) -->
+                <!-- 醒目備註 (Amber Accent 高對比警示框，嚴格防止水平溢出並支援自然換行) -->
                 ${noteText ? `
-                  <div class="rounded-xl bg-[#231e13] border border-amber-500/40 px-2.5 py-1.5 text-amber-300 ${activeSizeStyle.noteTextClass} flex items-start gap-1.5">
+                  <div class="rounded-xl bg-[#231e13] border border-amber-500/40 px-2.5 py-1.5 text-amber-300 ${activeSizeStyle.noteTextClass} flex items-start gap-1.5 overflow-hidden">
                     <span class="text-amber-400 font-black shrink-0">備註：</span>
-                    <span class="font-bold leading-snug break-words">${escapeHtml(noteText)}</span>
+                    <span class="min-w-0 flex-1 font-bold leading-snug break-words [overflow-wrap:anywhere]">${escapeHtml(noteText)}</span>
                   </div>
                 ` : ''}
               </div>
