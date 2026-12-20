@@ -1352,11 +1352,9 @@
           distUnitText = '公里';
         }
 
-        const waitTime = formatWaitTime(ord.created_at);
-
-        // 全程路線距離與預估車資
-        const routeDistText = ord.distance_km ? `全程約 ${Math.round(Number(ord.distance_km))} 公里` : '';
-        const fareText = ord.fare ? `$${ord.fare}` : (ord.fare_type === 'fixed' ? '一口價' : '跳錶計費');
+        // 預估車資（移入右側接單按鈕上方換行顯示）與乘客人數（非必填，移入頂部標籤列）
+        const fareAmountText = ord.fare ? `$${ord.fare}` : (ord.fare_type === 'fixed' ? '一口價' : '');
+        const passengerCountVal = Number(ord.passenger_count || ord.passengers || 0);
 
         // 拆分上下車主地標 (粗體) 與細項地址 (細體)
         const pickupParts = splitLocationDisplay(ord.pickup_address || '未填寫上車地點');
@@ -1374,10 +1372,10 @@
         return `
           <div class="rounded-3xl bg-[#141416] text-white ${activeSizeStyle.cardPadding} shadow-2xl border border-[#26262b] hover:border-[#383842] order-card-spring flex gap-3 items-stretch transition overflow-hidden" style="animation-delay: ${springDelayMs}ms;">
             <!-- 左側主要資訊區 (~75%) -->
-            <div class="min-w-0 flex-1 flex flex-col justify-between space-y-2.5">
+            <div class="min-w-0 flex-1 flex flex-col justify-between space-y-2">
               <div class="space-y-2">
-                <!-- 標籤列：類別膠囊 + 預約時間 (若有) -->
-                <div class="flex items-center gap-2 flex-wrap">
+                <!-- 標籤列：類別膠囊 + 預約時間 (若有) + 乘客數 (非必填，若有才顯示) -->
+                <div class="flex items-center gap-1.5 flex-wrap">
                   <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full ${tagPillClass} text-xs font-black tracking-wide">
                     <span class="w-1.5 h-1.5 rounded-full ${tagDotClass}"></span>
                     <span>${tagText}</span>
@@ -1386,6 +1384,12 @@
                     <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#1F1F26] border border-[#32323E] text-white text-xs font-black tracking-wide">
                       <span class="text-neutral-400">🕒</span>
                       <span>${escapeHtml(scheduledTimeLabel)}</span>
+                    </span>
+                  ` : ''}
+                  ${passengerCountVal > 0 ? `
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#1C1C22] border border-[#2E2E38] text-neutral-300 text-xs font-bold">
+                      <span>👤</span>
+                      <span>${passengerCountVal}人</span>
                     </span>
                   ` : ''}
                 </div>
@@ -1425,14 +1429,6 @@
                   </div>
                 </div>
 
-                <!-- 全程里程與車資 (Pilo 簡練網格風格) -->
-                <div class="flex items-center gap-2 text-xs font-semibold text-neutral-300 pt-0.5 flex-wrap">
-                  ${routeDistText ? `<span class="text-neutral-400">${routeDistText}</span>` : ''}
-                  ${routeDistText && fareText ? `<span class="text-neutral-600">·</span>` : ''}
-                  ${fareText ? `<span class="font-extrabold text-[#C7FF2E]">${fareText}</span>` : ''}
-                  ${(ord.passenger_count || ord.passengers) ? `<span class="text-neutral-400">· 乘客 ${ord.passenger_count || ord.passengers} 人</span>` : ''}
-                </div>
-
                 <!-- 醒目備註 (Amber Accent 高對比警示框，嚴格防止水平溢出並支援自然換行) -->
                 ${noteText ? `
                   <div class="rounded-xl bg-[#231e13] border border-amber-500/40 px-2.5 py-1.5 text-amber-300 ${activeSizeStyle.noteTextClass} flex items-start gap-1.5 overflow-hidden">
@@ -1443,12 +1439,13 @@
               </div>
             </div>
 
-            <!-- 右側接單主操作按鈕 (依要求：接單清單先移除導航按鈕，僅保留直覺大型接單按鈕) -->
+            <!-- 右側接單主操作按鈕 ($金額顯示於「接單」上方換行) -->
             <div class="w-20 sm:w-24 shrink-0 flex items-stretch">
               <a href="${bidUrl}"
                  class="w-full rounded-2xl bg-[#C7FF2E] hover:bg-[#bbf022] text-[#0F0F0F] font-black flex flex-col items-center justify-center gap-1 ${activeSizeStyle.btnBidClass} btn-spring shadow-lg shadow-[#C7FF2E]/25 transition tracking-wider"
                  onclick="window.__triggerHaptic && window.__triggerHaptic('medium')">
-                <span class="text-base sm:text-lg">接單</span>
+                ${fareAmountText ? `<span class="text-sm sm:text-base font-black leading-tight tracking-tight">${fareAmountText}</span>` : ''}
+                <span class="text-base sm:text-lg font-black leading-tight">接單</span>
               </a>
             </div>
           </div>
