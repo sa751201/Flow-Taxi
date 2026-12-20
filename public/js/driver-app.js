@@ -779,27 +779,56 @@
     orders.forEach(ord => {
       const lat = ord.pickup_lat || (currentGps.lat + (Math.random() - 0.5) * 0.015);
       const lng = ord.pickup_lng || (currentGps.lng + (Math.random() - 0.5) * 0.015);
+      const fareLabel = ord.fare ? `$${ord.fare}` : '';
+      const isAirport = ord.service_type === 'airport' || Boolean(ord.note && ord.note.includes('機場'));
+      const accentColor = isAirport ? '#fbbf24' : '#C7FF2E';
+      const distKm = ord.distance_to_driver_km != null ? Number(ord.distance_to_driver_km) : (ord.distance_km != null ? Number(ord.distance_km) : null);
+      const distText = distKm != null && !isNaN(distKm)
+        ? (distKm < 1 ? `距離我 ${Math.round(distKm * 1000)} 公尺` : `距離我 ${distKm.toFixed(1)} 公里`)
+        : '附近可接訂單';
 
       const orderIcon = L.divIcon({
         className: 'custom-order-pin',
         html: `
-          <div class="px-2.5 py-1 rounded-full bg-slate-900 text-white text-[11px] font-black shadow-xl ring-2 ring-emerald-400 flex items-center gap-1 cursor-pointer transform hover:scale-110 transition">
-            <span class="text-xs">📍</span>
-            <span>搶單</span>
+          <div style="position:relative; width:0; height:0;">
+            <!-- 地面脈衝定位光圈 -->
+            <span style="position:absolute; left:0; top:0; transform:translate(-50%,-50%); width:26px; height:26px; border-radius:9999px; background:${accentColor}; opacity:0.45;" class="animate-ping"></span>
+            <span style="position:absolute; left:0; top:0; transform:translate(-50%,-50%); width:12px; height:12px; border-radius:9999px; background:${accentColor}; border:2.5px solid #0F0F0F; box-shadow:0 2px 6px rgba(0,0,0,0.45);"></span>
+
+            <!-- 大型醒目乘客搶單氣泡標記 -->
+            <div style="position:absolute; left:0; bottom:10px; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; pointer-events:auto;" class="cursor-pointer group">
+              <div style="background:#0F0F0F; border:2.5px solid ${accentColor}; box-shadow:0 8px 22px rgba(0,0,0,0.5), 0 0 0 2px rgba(15,15,15,0.25); border-radius:9999px; padding:5px 14px 5px 6px; display:flex; align-items:center; gap:8px; white-space:nowrap;" class="transform group-hover:scale-105 transition">
+                <!-- 乘客招手 Icon 圓形徽章 -->
+                <div style="width:32px; height:32px; border-radius:9999px; background:${accentColor}; color:#0F0F0F; display:flex; align-items:center; justify-content:center; flex-shrink:0; box-shadow:0 2px 6px rgba(0,0,0,0.25);">
+                  <svg style="width:20px; height:20px; fill:currentColor;" viewBox="0 0 24 24">
+                    <circle cx="12" cy="5.5" r="3"/>
+                    <path d="M18.5 8.5c-.6-.4-1.4-.2-1.8.4l-1.9 2.9H9.5C7.6 11.8 6 13.4 6 15.3V21h2.5v-5.2c0-.5.4-.8.8-.8h1.2V21h3v-6h1.3c.6 0 1.2-.3 1.5-.8l2.6-3.9c.4-.6.2-1.4-.4-1.8z"/>
+                  </svg>
+                </div>
+                <!-- 搶單文字與金額 -->
+                <div style="display:flex; flex-direction:column; align-items:flex-start; line-height:1.1;">
+                  <span style="color:#FFFFFF; font-size:15px; font-weight:900; letter-spacing:0.04em;">搶單</span>
+                  ${fareLabel ? `<span style="color:${accentColor}; font-size:12px; font-weight:900; margin-top:1px;">${fareLabel}</span>` : ''}
+                </div>
+              </div>
+              <!-- 底部指向尖角 -->
+              <div style="width:0; height:0; border-left:8px solid transparent; border-right:8px solid transparent; border-top:9px solid ${accentColor}; margin-top:-1px; filter:drop-shadow(0 3px 3px rgba(0,0,0,0.3));"></div>
+            </div>
           </div>
         `,
-        iconSize: [60, 24],
-        iconAnchor: [30, 12],
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
       });
 
-      const marker = L.marker([lat, lng], { icon: orderIcon }).addTo(radarMap);
+      const marker = L.marker([lat, lng], { icon: orderIcon, zIndexOffset: 500 }).addTo(radarMap);
       marker.bindPopup(`
-        <div class="text-xs space-y-1 p-1">
-          <p class="font-extrabold text-slate-900">${escapeHtml(ord.pickup_address || '上車點')}</p>
-          <p class="text-[11px] text-slate-500">距您約 ${ord.distance_km ? ord.distance_km.toFixed(1) : 1.2} km</p>
-          <a href="/driver/bid?orderId=${ord.id}&source=web" class="inline-block mt-1 px-3 py-1 bg-emerald-600 text-white rounded-lg font-bold text-center w-full">前往接單</a>
+        <div class="text-xs space-y-1.5 p-1 min-w-[180px]">
+          <p class="font-black text-slate-900 text-sm leading-snug">${escapeHtml(ord.pickup_address || '上車點')}</p>
+          ${ord.dropoff_address ? `<p class="text-[11px] text-slate-600 leading-snug">➔ ${escapeHtml(ord.dropoff_address)}</p>` : '<p class="text-[11px] text-slate-400">➔ 下車未填（上車後告知）</p>'}
+          <p class="text-[11px] font-bold text-emerald-700">${distText}${fareLabel ? ` · ${fareLabel}` : ''}</p>
+          <a href="/driver/bid?orderId=${encodeURIComponent(ord.id)}&source=web" class="inline-block mt-1 px-3 py-2 bg-[#0F0F0F] text-[#C7FF2E] rounded-xl font-black text-center w-full shadow-md">⚡ 立即前往搶單</a>
         </div>
-      `);
+      `, { offset: [0, -54] });
 
       radarOrderMarkers.push(marker);
     });
