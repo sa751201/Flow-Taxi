@@ -86,20 +86,35 @@
       animation: subtle-glow-flow 3.5s ease-in-out infinite;
     }
 
-    /* React Bits-inspired: 在線上呼吸光環 (Breathing Online Ring) */
+    /* React Bits-inspired: 在線上呼吸光環 (Breathing Online Ring - Pilo Electric Green) */
     @keyframes status-pulse-ring {
       0% {
-        box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.6);
+        box-shadow: 0 0 0 0 rgba(199, 255, 46, 0.48);
       }
       70% {
-        box-shadow: 0 0 0 7px rgba(16, 185, 129, 0);
+        box-shadow: 0 0 0 7px rgba(199, 255, 46, 0);
       }
       100% {
-        box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+        box-shadow: 0 0 0 0 rgba(199, 255, 46, 0);
       }
     }
     .status-pulse-active {
       animation: status-pulse-ring 2.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+
+    /* 合併 Header 細項平滑推開展開動畫 */
+    .header-details-accordion {
+      display: grid;
+      grid-template-rows: 0fr;
+      transition: grid-template-rows 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+      opacity: 0;
+    }
+    .header-details-accordion.is-open {
+      grid-template-rows: 1fr;
+      opacity: 1;
+    }
+    .header-details-inner {
+      overflow: hidden;
     }
 
     /* React Bits-inspired: 主操作按鈕流光 Shimmer 效果 */
@@ -208,42 +223,84 @@
     </div>
 
     <!-- ==============================================================
-         1. Top Global Navigation Header (Pilo 品牌曜石黑與電光綠點綴)
+         1. Merged Compact Driver Header (合併頂部列與司機資訊，支援展開細項)
          ============================================================== -->
-    <header class="sticky top-0 z-30 bg-[#121214]/90 backdrop-blur-md px-5 pt-3 pb-2.5 flex items-center justify-between border-b border-[#222226]">
-      <!-- Brand Logo & Name (Triangle Taxi Badge + Flow Taxi) -->
-      <div class="flex items-center gap-2">
-        <div class="w-7 h-7 rounded-lg bg-[#1E1E24] border border-[#2D2D36] flex items-center justify-center text-[#C7FF2E] font-black shadow-sm">
-          <svg class="w-4 h-4 fill-[#C7FF2E]" viewBox="0 0 24 24">
-            <polygon points="12 3 22 21 2 21"></polygon>
-          </svg>
+    <header id="unified-driver-header" class="sticky top-0 z-30 bg-[#121214]/95 backdrop-blur-md border-b border-[#222226] transition-all">
+      <!-- 預設精簡主列：頭像 + 名稱 | 線上線下切換 + 編輯 + 展開符號 -->
+      <div class="px-4 py-3 flex items-center justify-between gap-2">
+        <!-- Left: 頭像 + 司機名稱 -->
+        <div class="flex items-center gap-2.5 min-w-0 flex-1">
+          <!-- Driver Avatar (點擊前往個人頁) -->
+          <button id="btn-open-drawer" type="button" class="relative shrink-0 group btn-spring" title="個人中心">
+            <div class="w-9 h-9 rounded-full bg-[#1E1E24] ring-2 ring-[#C7FF2E]/70 p-0.5 shadow-sm overflow-hidden flex items-center justify-center text-[#C7FF2E] font-black text-xs">
+              <img id="header-avatar-img" class="w-full h-full object-cover rounded-full hidden" src="" alt="Avatar">
+              <span id="header-avatar-initial">運</span>
+            </div>
+            <span id="driver-avatar-online-dot" class="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#C7FF2E] ring-2 ring-[#121214]"></span>
+          </button>
+
+          <!-- 司機名稱 (點擊亦可展開/收合細項) -->
+          <button id="btn-header-name-toggle" type="button" class="min-w-0 flex-1 text-left group flex items-center gap-1.5">
+            <span id="driver-card-name" class="text-base font-black text-white tracking-tight truncate group-hover:text-[#C7FF2E] transition">未登入</span>
+            <span id="bell-dot" class="hidden w-2 h-2 rounded-full bg-rose-500 shrink-0 animate-pulse" title="有新訂單通知"></span>
+          </button>
         </div>
-        <div>
-          <div class="flex items-center gap-1.5">
-            <span class="text-base font-extrabold tracking-tight text-white">Flow Taxi</span>
-            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#C7FF2E]/15 text-[#C7FF2E] border border-[#C7FF2E]/30">司機端</span>
-          </div>
+
+        <!-- Right: 在線上切換 + 編輯按鈕 + 展開符號 -->
+        <div class="flex items-center gap-1.5 shrink-0">
+          <!-- 線上 / 線下狀態切換 -->
+          <button id="btn-toggle-online-status" type="button" class="shrink-0 btn-spring" title="點擊切換在線上 / 已下線">
+            <div id="driver-status-badge-wrap" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#C7FF2E]/15 border border-[#C7FF2E]/50 text-[#C7FF2E] text-xs font-black shadow-sm transition status-pulse-active">
+              <span id="driver-status-ping-dot" class="w-2 h-2 rounded-full bg-[#C7FF2E] animate-ping"></span>
+              <span id="stat-online-status">在線上</span>
+            </div>
+          </button>
+
+          <!-- 編輯車卡 / 注意事項按鈕 -->
+          <button id="btn-edit-notes-card" type="button" class="w-8 h-8 rounded-full bg-[#1C1C22] hover:bg-[#26262F] text-neutral-300 hover:text-[#C7FF2E] border border-[#2C2C35] flex items-center justify-center transition btn-spring" title="編輯司機與車卡資料">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/>
+            </svg>
+          </button>
+
+          <!-- 展開 / 收合細項按鈕 -->
+          <button id="btn-toggle-header-details" type="button" aria-expanded="false" aria-controls="header-driver-details" class="w-8 h-8 rounded-full bg-[#1C1C22] hover:bg-[#26262F] text-neutral-300 hover:text-white border border-[#2C2C35] flex items-center justify-center transition btn-spring" title="展開詳細資訊">
+            <svg id="header-expand-chevron" class="w-4 h-4 transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/>
+            </svg>
+          </button>
         </div>
       </div>
 
-      <!-- Right Header Actions (Bell + Driver Avatar) -->
-      <div class="flex items-center gap-3">
-        <!-- Notification Bell with Red Dot -->
-        <button id="btn-bell" type="button" class="relative p-2 rounded-full hover:bg-[#1E1E24] text-neutral-300 transition" title="新單通知">
-          <svg class="w-5 h-5 text-neutral-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"></path>
-          </svg>
-          <span id="bell-dot" class="hidden absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-[#0F0F0F]"></span>
-        </button>
+      <!-- 可展開細項區 (平滑推開下方內容，呈現車號、車型車色與乘車注意事項) -->
+      <div id="header-driver-details" class="header-details-accordion">
+        <div class="header-details-inner">
+          <div class="px-4 pb-3.5 pt-2 border-t border-[#1F1F25] bg-[#0F0F12]/80 space-y-2.5">
+            <!-- 細項第 1 列：車牌 + 車型車色 + 品牌標識 -->
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div class="flex items-center gap-2 flex-wrap">
+                <button id="driver-card-plate" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#C7FF2E]/10 border border-[#C7FF2E]/35 text-xs text-[#C7FF2E] font-black font-mono hover:bg-[#C7FF2E]/20 transition cursor-pointer" title="點此驗證或切換車牌">
+                  <span>點此驗證車牌</span>
+                </button>
+                <span id="driver-card-model-tag" class="hidden text-xs px-2.5 py-1 rounded-xl bg-[#1C1C22] text-neutral-200 font-bold border border-[#2C2C35]"></span>
+              </div>
+              <div class="flex items-center gap-1 text-[10px] font-bold text-neutral-500">
+                <svg class="w-3 h-3 fill-[#C7FF2E]" viewBox="0 0 24 24">
+                  <polygon points="12 3 22 21 2 21"></polygon>
+                </svg>
+                <span>Flow Taxi 司機端</span>
+              </div>
+            </div>
 
-        <!-- Driver Avatar (Opens Profile & History Drawer) -->
-        <button id="btn-open-drawer" type="button" class="relative group" title="司機選單與歷史訂單">
-          <div class="w-9 h-9 rounded-full bg-[#1E1E24] ring-2 ring-[#C7FF2E]/70 p-0.5 shadow-sm overflow-hidden flex items-center justify-center text-white font-bold text-xs">
-            <img id="header-avatar-img" class="w-full h-full object-cover rounded-full hidden" src="" alt="Avatar">
-            <span id="header-avatar-initial">運</span>
+            <!-- 細項第 2 列：乘車注意事項 (完整呈現不截斷) -->
+            <div class="rounded-2xl bg-[#18181E] border border-[#282832] px-3 py-2 flex items-start gap-2 text-xs">
+              <span class="text-amber-400 shrink-0 mt-0.5">📌</span>
+              <div class="min-w-0 flex-1">
+                <p id="driver-card-notes-display" class="text-neutral-200 font-semibold leading-relaxed break-words">🚭 禁菸 🚯 禁食 🤮 嘔吐加收3000</p>
+              </div>
+            </div>
           </div>
-          <span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#C7FF2E] ring-2 ring-[#0F0F0F]"></span>
-        </button>
+        </div>
       </div>
     </header>
 
@@ -279,45 +336,6 @@
            VIEW A: Dashboard & Orders List (Pilo 品牌極簡大器風格)
            ------------------------------------------------------------ -->
       <section id="view-dashboard" class="flex flex-col p-4 space-y-3.5">
-
-        <!-- ==============================================================
-             1. Driver Top Horizontal Strip (車卡橫條置頂，顯示夥伴資訊與在線上切換)
-             ============================================================== -->
-        <div id="main-driver-card" class="rounded-3xl bg-[#141416] text-white p-3.5 shadow-xl border border-[#26262B] transition-all">
-          <div class="flex items-center justify-between gap-2.5">
-            <!-- Left: Avatar + Driver Info + Model + Notes -->
-            <div class="flex items-center gap-2.5 min-w-0 flex-1">
-              <div class="relative shrink-0">
-                <div class="w-10 h-10 rounded-full bg-[#1E1E24] ring-2 ring-[#C7FF2E]/60 p-0.5 shadow-sm flex items-center justify-center text-sm overflow-hidden font-extrabold text-[#C7FF2E]">
-                  <span id="driver-card-avatar-text">🚕</span>
-                </div>
-                <span id="driver-avatar-online-dot" class="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#C7FF2E] ring-2 ring-[#0F0F0F]"></span>
-              </div>
-              <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  <span id="driver-card-name" class="text-sm font-extrabold text-white tracking-tight truncate max-w-[120px]">未登入</span>
-                  <span id="driver-card-plate" class="text-xs text-[#C7FF2E] font-bold font-mono hover:underline cursor-pointer" title="點此更換車牌">點此驗證車牌</span>
-                  <span id="driver-card-model-tag" class="hidden text-[10px] px-1.5 py-0.5 rounded-full bg-[#202026] text-neutral-300 font-medium border border-[#303038] truncate max-w-[110px]"></span>
-                </div>
-                <div class="flex items-center gap-1.5 text-[11px] text-neutral-400 mt-0.5">
-                  <span class="text-amber-400 shrink-0 text-xs">📌</span>
-                  <span id="driver-card-notes-display" class="truncate text-neutral-300 max-w-[200px]">🚭 禁菸 🚯 禁食 🤮 嘔吐加收3000</span>
-                  <button id="btn-edit-notes-card" type="button" class="text-neutral-400 hover:text-white transition p-0.5 shrink-0" title="編輯車卡注意事項">
-                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Right: 在線上切換按鈕 (點擊切換線上/線下) -->
-            <button id="btn-toggle-online-status" type="button" class="shrink-0 btn-spring" title="點擊切換在線上 / 已下線">
-              <div id="driver-status-badge-wrap" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#C7FF2E]/15 border border-[#C7FF2E]/50 text-[#C7FF2E] text-xs font-black shadow-sm transition status-pulse-active">
-                <span id="driver-status-ping-dot" class="w-2 h-2 rounded-full bg-[#C7FF2E] animate-ping"></span>
-                <span id="stat-online-status">在線上</span>
-              </div>
-            </button>
-          </div>
-        </div>
 
         <!-- ==============================================================
              2. 進行中任務置頂卡片 (當司機有中單或進行中任務時顯眼呈現)

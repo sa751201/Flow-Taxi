@@ -341,7 +341,7 @@
         statusDot.className = 'w-2 h-2 rounded-full bg-slate-500';
       }
       if (avatarDot) {
-        avatarDot.className = 'absolute bottom-0 right-0 w-3 h-3 rounded-full bg-slate-500 ring-2 ring-slate-950';
+        avatarDot.className = 'absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-slate-500 ring-2 ring-[#121214]';
       }
     } else if (currentDriver.isVerified) {
       if (statusOnline) statusOnline.textContent = '在線上';
@@ -352,7 +352,7 @@
         statusDot.className = 'w-2 h-2 rounded-full bg-[#C7FF2E] animate-ping';
       }
       if (avatarDot) {
-        avatarDot.className = 'absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#C7FF2E] ring-2 ring-[#0F0F0F]';
+        avatarDot.className = 'absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#C7FF2E] ring-2 ring-[#121214]';
       }
     } else {
       if (statusOnline) statusOnline.textContent = '在線上';
@@ -363,7 +363,7 @@
         statusDot.className = 'w-2 h-2 rounded-full bg-amber-400';
       }
       if (avatarDot) {
-        avatarDot.className = 'absolute bottom-0 right-0 w-3 h-3 rounded-full bg-amber-400 ring-2 ring-slate-950';
+        avatarDot.className = 'absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-amber-400 ring-2 ring-[#121214]';
       }
     }
 
@@ -2284,6 +2284,30 @@
 
     document.getElementById('btn-toggle-online-status')?.addEventListener('click', toggleDriverOnlineStatus);
     document.getElementById('btn-orders-go-online')?.addEventListener('click', toggleDriverOnlineStatus);
+
+    // -----------------------------------------------------------
+    // 合併 Header 細項平滑推開展開 / 收合控制
+    // -----------------------------------------------------------
+    const headerDetailsEl = document.getElementById('header-driver-details');
+    const headerChevronEl = document.getElementById('header-expand-chevron');
+    const btnToggleHeaderDetails = document.getElementById('btn-toggle-header-details');
+    const btnHeaderNameToggle = document.getElementById('btn-header-name-toggle');
+
+    function toggleHeaderDetails() {
+      if (!headerDetailsEl) return;
+      const isOpen = headerDetailsEl.classList.toggle('is-open');
+      if (headerChevronEl) {
+        headerChevronEl.classList.toggle('rotate-180', isOpen);
+      }
+      if (btnToggleHeaderDetails) {
+        btnToggleHeaderDetails.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+        btnToggleHeaderDetails.setAttribute('title', isOpen ? '收合詳細資訊' : '展開詳細資訊');
+      }
+      triggerHaptic('light');
+    }
+
+    btnToggleHeaderDetails?.addEventListener('click', toggleHeaderDetails);
+    btnHeaderNameToggle?.addEventListener('click', toggleHeaderDetails);
 
     // -----------------------------------------------------------
     // 訂單篩選 Modal 控制 (距離與單類型收成單一按鈕)
