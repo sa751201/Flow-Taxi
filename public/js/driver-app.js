@@ -33,44 +33,86 @@
   let nearbyOrders = [];
   let knownOrderIds = new Set();
   let isDriverOnline = localStorage.getItem('flow_taxi_driver_online') !== 'false';
-  let currentOrderFilter = 'all'; // 'all' | 'instant' | 'scheduled'
+  let currentOrderFilter = 'all'; // 'all' | 'instant' | 'scheduled' | 'airport'
   let currentDistanceFilter = 'all'; // 'all' | '5' | '15' | '30' | '50'
-  const savedFontSize = localStorage.getItem('flow_taxi_driver_font_size');
-  let currentFontSize = savedFontSize === 'medium' || savedFontSize === 'small' ? 'medium' : 'large'; // 'large'(大) | 'medium'(小)
+  let driverHomeLocation = null; // { address: string, lat: number, lng: number }
+  try {
+    const rawHome = localStorage.getItem('flow_taxi_driver_home_location');
+    if (rawHome) {
+      const parsedHome = JSON.parse(rawHome);
+      if (parsedHome && parsedHome.address && !isNaN(Number(parsedHome.lat)) && !isNaN(Number(parsedHome.lng))) {
+        driverHomeLocation = {
+          address: String(parsedHome.address),
+          lat: Number(parsedHome.lat),
+          lng: Number(parsedHome.lng),
+        };
+      }
+    }
+  } catch (e) {}
+
+  const savedSort = localStorage.getItem('flow_taxi_driver_order_sort');
+  let currentOrderSort =
+    savedSort === 'distance' || savedSort === 'price' || (savedSort === 'home' && driverHomeLocation)
+      ? savedSort
+      : 'latest'; // 'latest' | 'distance' | 'price' | 'home'
   let activeTrip = null;
   let tripStage = 'accepted';
   let pollTimer = null;
 
-  // 司機字體大小縮放樣式與 Pilo 配色體系 (大 / 中 / 小) - 緩解長時間工作疲憊
-  // 配色規範：PILO BLACK (#0F0F0F), ELECTRIC GREEN (#C7FF2E), CHARCOAL (#222226 / #2E2E32), PURE WHITE (#FFFFFF), MID GRAY (#808080)
-  const sizeStyles = {
-    large: {
-      distNumClass: 'text-3xl font-black text-[#C7FF2E] tracking-tight',
-      distUnitClass: 'text-xs font-bold text-neutral-400 tracking-wider',
-      pickupTextClass: 'font-black text-white text-lg leading-snug break-words tracking-tight',
-      pickupDetailClass: 'font-light text-neutral-400 text-xs sm:text-sm leading-snug break-words mt-0.5',
-      dropoffTextClass: 'font-extrabold text-neutral-200 text-base leading-snug break-words',
-      dropoffDetailClass: 'font-light text-neutral-400 text-xs leading-snug break-words mt-0.5',
-      noteTextClass: 'text-xs sm:text-sm font-bold',
-      btnNavClass: 'py-2.5 px-1.5 text-xs font-bold',
-      btnBidClass: 'py-3 px-1 text-base font-black',
-      pillClass: 'w-6 h-6 text-xs font-black',
-      cardPadding: 'p-4 sm:p-5',
-    },
-    medium: {
-      distNumClass: 'text-2xl font-black text-[#C7FF2E] tracking-tight',
-      distUnitClass: 'text-[11px] font-bold text-neutral-400 tracking-wider',
-      pickupTextClass: 'font-extrabold text-white text-base leading-snug break-words tracking-tight',
-      pickupDetailClass: 'font-light text-neutral-400 text-xs leading-snug break-words mt-0.5',
-      dropoffTextClass: 'font-bold text-neutral-200 text-sm leading-snug break-words',
-      dropoffDetailClass: 'font-light text-neutral-400 text-[11px] leading-snug break-words mt-0.5',
-      noteTextClass: 'text-xs font-semibold',
-      btnNavClass: 'py-2 px-1 text-[11px] font-bold',
-      btnBidClass: 'py-2.5 px-1 text-sm font-black',
-      pillClass: 'w-5 h-5 text-[11px] font-bold',
-      cardPadding: 'p-3.5 sm:p-4',
-    },
+  // 統一保留清晰大字版樣式 (緩解長時間駕駛視覺疲勞 - Pilo 配色規範)
+  const largeCardStyle = {
+    distNumClass: 'text-3xl font-black text-[#C7FF2E] tracking-tight',
+    distUnitClass: 'text-xs font-bold text-neutral-400 tracking-wider',
+    pickupTextClass: 'font-black text-white text-lg leading-snug break-words tracking-tight',
+    pickupDetailClass: 'font-light text-neutral-400 text-xs sm:text-sm leading-snug break-words mt-0.5',
+    dropoffTextClass: 'font-extrabold text-neutral-200 text-base leading-snug break-words',
+    dropoffDetailClass: 'font-light text-neutral-400 text-xs leading-snug break-words mt-0.5',
+    noteTextClass: 'text-xs sm:text-sm font-bold',
+    btnNavClass: 'py-2.5 px-1.5 text-xs font-bold',
+    btnBidClass: 'py-3 px-1 text-base font-black',
+    pillClass: 'w-6 h-6 text-xs font-black',
+    cardPadding: 'p-4 sm:p-5',
   };
+
+  function calcHaversineKm(lat1, lng1, lat2, lng2) {
+    const R = 6371;
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function getOrderHomeDistanceInfo(ord) {
+    if (!driverHomeLocation) return null;
+    const hLat = driverHomeLocation.lat;
+    const hLng = driverHomeLocation.lng;
+    // 順路回家優先比較「下車地點」離家距離
+    if (ord.dropoff_lat != null && ord.dropoff_lng != null && !isNaN(Number(ord.dropoff_lat)) && !isNaN(Number(ord.dropoff_lng))) {
+      const km = calcHaversineKm(Number(ord.dropoff_lat), Number(ord.dropoff_lng), hLat, hLng);
+      return { km, kind: 'dropoff', sortScore: km };
+    }
+    // 若下車未填，退而參考「上車地點」離家距離（排在有明確下車離家近的訂單之後）
+    if (ord.pickup_lat != null && ord.pickup_lng != null && !isNaN(Number(ord.pickup_lat)) && !isNaN(Number(ord.pickup_lng))) {
+      const km = calcHaversineKm(Number(ord.pickup_lat), Number(ord.pickup_lng), hLat, hLng);
+      return { km, kind: 'pickup', sortScore: km + 500 };
+    }
+    return { km: 999, kind: 'unknown', sortScore: 9999 };
+  }
+
+  function updateHomeLocationDisplays() {
+    const profHomeEl = document.getElementById('prof-item-home-info');
+    const sortHintEl = document.getElementById('sort-home-location-hint');
+    if (driverHomeLocation) {
+      if (profHomeEl) profHomeEl.textContent = `${driverHomeLocation.address} · 已啟用離家近排序`;
+      if (sortHintEl) sortHintEl.textContent = `目前住家：${driverHomeLocation.address}`;
+    } else {
+      if (profHomeEl) profHomeEl.textContent = '尚未設定 · 點此輸入家裡區域、地址或地標';
+      if (sortHintEl) sortHintEl.textContent = '尚未設定住家位置，點擊立即設定';
+    }
+  }
 
   // Leaflet 地圖物件
   let radarMap = null;
@@ -432,6 +474,7 @@
     if (profName) profName.textContent = name;
     if (profPhone) profPhone.textContent = `${phone}${plate}`;
     if (profCarSummary) profCarSummary.textContent = `${plate} · ${brand}${color} · ${notes}`;
+    updateHomeLocationDisplays();
 
     // 同步統計資訊
     const driverIdentifier = currentDriver.userId || currentDriver.plateNumber || localStorage.getItem('flow_taxi_driver_id');
@@ -1243,6 +1286,33 @@
       return true;
     });
 
+    // 2.5 依照選取的排序模式排序 (最新 / 離我最近 / 價格最高 / 離家近)
+    filtered.sort((a, b) => {
+      if (currentOrderSort === 'distance') {
+        const da = a.distance_to_driver_km != null ? Number(a.distance_to_driver_km) : 9999;
+        const db = b.distance_to_driver_km != null ? Number(b.distance_to_driver_km) : 9999;
+        return da - db;
+      }
+      if (currentOrderSort === 'price') {
+        const fa = a.fare != null ? Number(a.fare) : -1;
+        const fb = b.fare != null ? Number(b.fare) : -1;
+        if (fb !== fa) return fb - fa;
+        const da = a.distance_to_driver_km != null ? Number(a.distance_to_driver_km) : 9999;
+        const db = b.distance_to_driver_km != null ? Number(b.distance_to_driver_km) : 9999;
+        return da - db;
+      }
+      if (currentOrderSort === 'home' && driverHomeLocation) {
+        const ha = getOrderHomeDistanceInfo(a);
+        const hb = getOrderHomeDistanceInfo(b);
+        return (ha ? ha.sortScore : 9999) - (hb ? hb.sortScore : 9999);
+      }
+      // 預設 latest：依建立時間由新到舊
+      const ta = a.created_at ? new Date(a.created_at).getTime() : 0;
+      const tb = b.created_at ? new Date(b.created_at).getTime() : 0;
+      if (tb !== ta) return tb - ta;
+      return String(b.id || '').localeCompare(String(a.id || ''));
+    });
+
     if (countBadge) {
       const prev = parseInt(countBadge.textContent) || 0;
       animateNumberTicker(countBadge, prev, filtered.length, 300);
@@ -1258,11 +1328,11 @@
       return;
     }
 
-    // 4. 有符合訂單，渲染精緻可接單卡片清單 (完全參照附圖佈局：左側資訊大字體、右側直列導航與接單按鈕)
+    // 4. 有符合訂單，渲染精緻可接單卡片清單 (統一保留大字版)
     if (heroEmptyBanner) heroEmptyBanner.classList.add('hidden');
     if (container) {
       container.classList.remove('hidden');
-      const activeSizeStyle = sizeStyles[currentFontSize] || sizeStyles.large;
+      const activeSizeStyle = largeCardStyle;
 
       // 輔助函式：拆分「主地標 (詳細地址)」為粗體主標題 + 細體副地址；若僅有地址或區域名稱則直接粗體顯示
       function splitLocationDisplay(rawAddr) {
@@ -1394,11 +1464,19 @@
                   ` : ''}
                 </div>
 
-                <!-- 醒目距離 (已依要求統一改為「距離我 X 公尺 / 距離我 X 公里」) -->
-                <div class="flex items-baseline gap-1.5 pt-0.5">
+                <!-- 醒目距離 (距離我 X 公尺/公里；若為離家近排序則一併顯示距家距離) -->
+                <div class="flex items-baseline gap-1.5 pt-0.5 flex-wrap">
                   <span class="${activeSizeStyle.distUnitClass}">距離我</span>
                   <span class="${activeSizeStyle.distNumClass}">${distNumText}</span>
                   <span class="${activeSizeStyle.distUnitClass}">${distUnitText}</span>
+                  ${(() => {
+                    if (currentOrderSort !== 'home' || !driverHomeLocation) return '';
+                    const hInfo = getOrderHomeDistanceInfo(ord);
+                    if (!hInfo || hInfo.kind === 'unknown') return '';
+                    const hDistStr = hInfo.km < 1 ? `${Math.round(hInfo.km * 1000)} 公尺` : `${hInfo.km.toFixed(1)} 公里`;
+                    const hLabel = hInfo.kind === 'dropoff' ? '下車距家' : '上車距家';
+                    return `<span class="ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#C7FF2E]/12 border border-[#C7FF2E]/35 text-[#C7FF2E] text-[11px] font-black">🏠 ${hLabel} ${hDistStr}</span>`;
+                  })()}
                 </div>
 
                 <!-- 上下車地點 (有地標+地址時：地標粗體、下方地址細體；僅地址或區域時直接粗體) -->
@@ -1423,7 +1501,7 @@
                     ` : `
                       <span class="${activeSizeStyle.pillClass} rounded-full border border-dashed border-neutral-600 text-neutral-500 flex items-center justify-center shrink-0 mt-0.5 font-bold">下</span>
                       <div class="min-w-0 flex-1">
-                        <p class="font-bold text-neutral-500 ${currentFontSize === 'large' ? 'text-base' : 'text-sm'} leading-snug">未填</p>
+                        <p class="font-bold text-neutral-500 text-base leading-snug">未填</p>
                         <p class="${activeSizeStyle.dropoffDetailClass} text-neutral-500">乘客上車後告知目的地</p>
                       </div>
                     `}
@@ -2467,30 +2545,208 @@
     // 初始化篩選按鈕摘要
     updateFilterSummaryUi();
 
-    // 司機字體大小切換 (大 / 小，保留原本大與中兩段尺寸) - 緩解長途駕駛視覺疲勞 (Pilo 配色規範)
-    function updateFontSizeUi() {
-      document.querySelectorAll('.btn-font-size-opt').forEach((btn) => {
-        const size = btn.getAttribute('data-size');
-        if (size === currentFontSize) {
-          btn.className = 'btn-font-size-opt px-3.5 py-1 rounded-full transition text-[#0F0F0F] bg-[#C7FF2E] shadow-sm btn-spring font-black';
+    // -----------------------------------------------------------
+    // 訂單排序 Modal 與 住家位置設定 Modal 控制
+    // -----------------------------------------------------------
+    const sortModal = document.getElementById('order-sort-modal');
+    const btnOpenSortModal = document.getElementById('btn-open-order-sort-modal');
+    const btnCloseSortModal = document.getElementById('btn-close-sort-modal');
+    const sortSummaryEl = document.getElementById('sort-btn-summary');
+    const btnSortEditHome = document.getElementById('btn-sort-edit-home');
+
+    const homeModal = document.getElementById('home-location-modal');
+    const btnCloseHomeModal = document.getElementById('btn-close-home-modal');
+    const homeForm = document.getElementById('home-location-form');
+    const inputHomeAddr = document.getElementById('input-home-address');
+    const homeStatusEl = document.getElementById('home-location-status');
+    const btnUseGpsHome = document.getElementById('btn-home-use-current-gps');
+    const btnClearHome = document.getElementById('btn-clear-home-location');
+    const btnSaveHome = document.getElementById('btn-save-home-location');
+
+    let pendingApplyHomeSort = false;
+
+    function updateSortUi() {
+      const labelMap = {
+        latest: '排序：最新',
+        distance: '排序：離我最近',
+        price: '排序：價格最高',
+        home: '排序：離家近',
+      };
+      if (sortSummaryEl) sortSummaryEl.textContent = labelMap[currentOrderSort] || '排序：最新';
+
+      document.querySelectorAll('.modal-sort-opt').forEach((btn) => {
+        const s = btn.getAttribute('data-sort');
+        const checkEl = btn.querySelector('.sort-check-icon');
+        if (s === currentOrderSort) {
+          btn.className = 'modal-sort-opt w-full p-3.5 rounded-2xl border border-[#C7FF2E] bg-[#C7FF2E]/15 text-[#C7FF2E] text-left transition btn-spring flex items-center justify-between gap-2 shadow-sm';
+          if (checkEl) checkEl.textContent = '✓';
         } else {
-          btn.className = 'btn-font-size-opt px-3.5 py-1 rounded-full transition text-neutral-400 hover:text-white btn-spring font-bold';
+          btn.className = 'modal-sort-opt w-full p-3.5 rounded-2xl border border-[#2B2B32] bg-[#1A1A1E] text-white hover:border-[#3A3A44] text-left transition btn-spring flex items-center justify-between gap-2';
+          if (checkEl) checkEl.textContent = '';
         }
       });
+      updateHomeLocationDisplays();
     }
 
-    document.querySelectorAll('.btn-font-size-opt').forEach((btn) => {
+    function openHomeLocationModal(applyHomeSortAfterSave = false) {
+      pendingApplyHomeSort = applyHomeSortAfterSave;
+      if (inputHomeAddr) {
+        inputHomeAddr.value = driverHomeLocation?.address || '';
+      }
+      if (homeStatusEl) {
+        homeStatusEl.classList.add('hidden');
+        homeStatusEl.textContent = '';
+      }
+      homeModal?.classList.remove('hidden');
+      setTimeout(() => inputHomeAddr?.focus(), 120);
+    }
+
+    function showHomeStatus(msg, isError = false) {
+      if (!homeStatusEl) return;
+      homeStatusEl.textContent = msg;
+      homeStatusEl.className = `text-xs font-bold text-center py-1 ${isError ? 'text-rose-400' : 'text-[#C7FF2E]'}`;
+      homeStatusEl.classList.remove('hidden');
+    }
+
+    btnOpenSortModal?.addEventListener('click', () => {
+      triggerHaptic('light');
+      updateSortUi();
+      sortModal?.classList.remove('hidden');
+    });
+
+    btnCloseSortModal?.addEventListener('click', () => {
+      sortModal?.classList.add('hidden');
+    });
+
+    sortModal?.addEventListener('click', (e) => {
+      if (e.target === sortModal) sortModal.classList.add('hidden');
+    });
+
+    document.querySelectorAll('.modal-sort-opt').forEach((btn) => {
       btn.addEventListener('click', () => {
+        const chosen = btn.getAttribute('data-sort') || 'latest';
         triggerHaptic('medium');
-        currentFontSize = btn.getAttribute('data-size') || 'large';
-        localStorage.setItem('flow_taxi_driver_font_size', currentFontSize);
-        updateFontSizeUi();
+        if (chosen === 'home' && !driverHomeLocation) {
+          sortModal?.classList.add('hidden');
+          openHomeLocationModal(true);
+          return;
+        }
+        currentOrderSort = chosen;
+        localStorage.setItem('flow_taxi_driver_order_sort', currentOrderSort);
+        updateSortUi();
+        sortModal?.classList.add('hidden');
         renderOrdersList(nearbyOrders);
       });
     });
 
-    // 初始載入時同步字體按鈕狀態
-    updateFontSizeUi();
+    btnSortEditHome?.addEventListener('click', () => {
+      triggerHaptic('light');
+      sortModal?.classList.add('hidden');
+      openHomeLocationModal(true);
+    });
+
+    btnCloseHomeModal?.addEventListener('click', () => {
+      homeModal?.classList.add('hidden');
+    });
+
+    homeModal?.addEventListener('click', (e) => {
+      if (e.target === homeModal) homeModal.classList.add('hidden');
+    });
+
+    document.querySelectorAll('.quick-home-area').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        triggerHaptic('light');
+        const area = chip.getAttribute('data-area') || '';
+        if (inputHomeAddr) {
+          inputHomeAddr.value = area;
+          inputHomeAddr.focus();
+        }
+      });
+    });
+
+    btnUseGpsHome?.addEventListener('click', () => {
+      triggerHaptic('light');
+      if (!currentGps || isNaN(Number(currentGps.lat)) || isNaN(Number(currentGps.lng))) {
+        showHomeStatus('尚未取得目前 GPS 座標，請直接輸入地址或區域', true);
+        return;
+      }
+      driverHomeLocation = {
+        address: currentGps.hasRealGps ? '目前 GPS 位置' : '台北車站周邊 (預設)',
+        lat: Number(currentGps.lat),
+        lng: Number(currentGps.lng),
+      };
+      localStorage.setItem('flow_taxi_driver_home_location', JSON.stringify(driverHomeLocation));
+      if (pendingApplyHomeSort) {
+        currentOrderSort = 'home';
+        localStorage.setItem('flow_taxi_driver_order_sort', 'home');
+        pendingApplyHomeSort = false;
+      }
+      updateSortUi();
+      renderOrdersList(nearbyOrders);
+      showHomeStatus('✅ 已將目前 GPS 位置設為住家！');
+      setTimeout(() => homeModal?.classList.add('hidden'), 600);
+    });
+
+    btnClearHome?.addEventListener('click', () => {
+      triggerHaptic('light');
+      driverHomeLocation = null;
+      localStorage.removeItem('flow_taxi_driver_home_location');
+      if (currentOrderSort === 'home') {
+        currentOrderSort = 'latest';
+        localStorage.setItem('flow_taxi_driver_order_sort', 'latest');
+      }
+      if (inputHomeAddr) inputHomeAddr.value = '';
+      updateSortUi();
+      renderOrdersList(nearbyOrders);
+      homeModal?.classList.add('hidden');
+    });
+
+    homeForm?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const addr = (inputHomeAddr?.value || '').trim();
+      if (!addr) {
+        showHomeStatus('請輸入家裡的區域、地址或地標', true);
+        return;
+      }
+      if (btnSaveHome) {
+        btnSaveHome.disabled = true;
+        btnSaveHome.textContent = '定位解析中...';
+      }
+      showHomeStatus('正在解析住家位置座標...');
+      try {
+        const res = await fetch(`/api/geocode?address=${encodeURIComponent(addr)}`);
+        const data = await res.json();
+        if (!res.ok || data.lat == null || data.lng == null) {
+          throw new Error(data.error || '無法辨識該地點，請輸入更完整的區域名稱或地址');
+        }
+        driverHomeLocation = {
+          address: addr,
+          lat: Number(data.lat),
+          lng: Number(data.lng),
+        };
+        localStorage.setItem('flow_taxi_driver_home_location', JSON.stringify(driverHomeLocation));
+        if (pendingApplyHomeSort) {
+          currentOrderSort = 'home';
+          localStorage.setItem('flow_taxi_driver_order_sort', 'home');
+          pendingApplyHomeSort = false;
+        }
+        triggerHaptic('success');
+        updateSortUi();
+        renderOrdersList(nearbyOrders);
+        showHomeStatus(`✅ 已儲存住家位置：${addr}`);
+        setTimeout(() => homeModal?.classList.add('hidden'), 650);
+      } catch (err) {
+        showHomeStatus(`⚠️ ${err.message || '定位失敗，請再試一次'}`, true);
+      } finally {
+        if (btnSaveHome) {
+          btnSaveHome.disabled = false;
+          btnSaveHome.textContent = '儲存住家位置';
+        }
+      }
+    });
+
+    // 初始化排序按鈕與住家資訊摘要
+    updateSortUi();
 
     // 底部放大圓形導覽列 (100% 參照設計圖 4 個放大大圓鈕)
     document.getElementById('nav-btn-dashboard')?.addEventListener('click', () => {
@@ -2526,6 +2782,10 @@
     document.getElementById('drawer-backdrop')?.addEventListener('click', closeSideDrawer);
 
     // 個人頁面 (View Profile) 各設定項目跳轉與動作
+    document.getElementById('btn-prof-home-location')?.addEventListener('click', () => {
+      triggerHaptic('light');
+      openHomeLocationModal(false);
+    });
     document.getElementById('btn-prof-upgrade')?.addEventListener('click', () => {
       triggerHaptic('light');
       document.getElementById('driver-lookup-modal')?.classList.remove('hidden');

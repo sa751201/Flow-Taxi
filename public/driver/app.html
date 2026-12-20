@@ -401,22 +401,25 @@
             </button>
           </div>
 
-          <!-- 篩選與字體控制列 (距離與單類型收成單一按鈕 + 大中小字體切換) -->
+          <!-- 篩選與排序控制列 (距離與單類型篩選 + 排序方式) -->
           <div class="flex items-center justify-between gap-2 px-1">
             <!-- 距離與單類型合併篩選按鈕 (點擊開啟 Modal) -->
-            <button id="btn-open-order-filter-modal" type="button" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-[#141416] hover:bg-[#1C1C20] text-white text-xs font-black border border-[#2B2B32] shadow-sm transition btn-spring">
-              <svg class="w-3.5 h-3.5 text-[#C7FF2E]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <button id="btn-open-order-filter-modal" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#141416] hover:bg-[#1C1C20] text-white text-xs font-black border border-[#2B2B32] shadow-sm transition btn-spring min-w-0">
+              <svg class="w-3.5 h-3.5 text-[#C7FF2E] shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"/>
               </svg>
-              <span id="filter-btn-summary">全部 · 距離不限</span>
-              <span class="text-neutral-400 text-[10px]">▾</span>
+              <span id="filter-btn-summary" class="truncate">全部 · 距離不限</span>
+              <span class="text-neutral-400 text-[10px] shrink-0">▾</span>
             </button>
 
-            <!-- 字體大小切換 (大 / 小，對應原大/中尺寸) - Pilo 螢光綠選取反饋 -->
-            <div id="font-size-switcher-group" class="inline-flex items-center rounded-full bg-[#141416] p-1 border border-[#2B2B32] text-xs font-black shadow-sm">
-              <button type="button" class="btn-font-size-opt px-3.5 py-1 rounded-full transition text-[#0F0F0F] bg-[#C7FF2E] shadow-sm btn-spring font-black" data-size="large">大</button>
-              <button type="button" class="btn-font-size-opt px-3.5 py-1 rounded-full transition text-neutral-400 hover:text-white btn-spring font-bold" data-size="medium">小</button>
-            </div>
+            <!-- 訂單排序按鈕 (預設最新，可選離我最近 / 價格 / 離家近) -->
+            <button id="btn-open-order-sort-modal" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#141416] hover:bg-[#1C1C20] text-white text-xs font-black border border-[#2B2B32] shadow-sm transition btn-spring shrink-0">
+              <svg class="w-3.5 h-3.5 text-[#C7FF2E] shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M3 7h12M3 12h9M3 17h6M17 7v10m0 0l-3-3m3 3l3-3"/>
+              </svg>
+              <span id="sort-btn-summary">排序：最新</span>
+              <span class="text-neutral-400 text-[10px] shrink-0">▾</span>
+            </button>
           </div>
 
           <!-- A. 訂單清單容器 (有訂單時以清單卡片展示) -->
@@ -730,6 +733,17 @@
         <div class="space-y-3 pt-1">
           <h3 class="text-base font-black text-neutral-900 px-1 tracking-tight">Settings</h3>
           <div class="space-y-2.5">
+            <!-- 項目 0: 住家位置設定 (供「依離家近」順路回家排序使用) -->
+            <button id="btn-prof-home-location" type="button" class="w-full p-4 rounded-3xl bg-[#F3F4F6] hover:bg-[#EBECEF] active:scale-[0.99] transition text-left flex items-center justify-between border border-neutral-200/60 shadow-sm cursor-pointer">
+              <div class="space-y-0.5 pr-2 min-w-0 flex-1">
+                <p class="text-sm font-black text-neutral-900">🏠 住家位置設定（順路回家）</p>
+                <p id="prof-item-home-info" class="text-xs text-neutral-500 font-medium truncate">尚未設定 · 點此輸入家裡區域、地址或地標</p>
+              </div>
+              <div class="w-8 h-8 rounded-full bg-white flex items-center justify-center text-neutral-900 shadow-sm shrink-0 font-bold">
+                ➔
+              </div>
+            </button>
+
             <!-- 項目 1: 車輛與乘車規定 (點擊開啟編輯 Modal) -->
             <button id="btn-prof-edit-car" type="button" class="w-full p-4 rounded-3xl bg-[#F3F4F6] hover:bg-[#EBECEF] active:scale-[0.99] transition text-left flex items-center justify-between border border-neutral-200/60 shadow-sm cursor-pointer">
               <div class="space-y-0.5 pr-2">
@@ -1188,6 +1202,120 @@
             套用篩選
           </button>
         </div>
+      </div>
+    </div>
+
+    <!-- ==============================================================
+         6.6. 訂單排序 Modal (最新 / 離我距離 / 價格 / 離家近) - Pilo 風格
+         ============================================================== -->
+    <div id="order-sort-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div class="bg-[#141416] text-white rounded-t-3xl sm:rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-[#2B2B32] space-y-4 animate-in slide-in-from-bottom duration-200">
+        <!-- 頂部標題與關閉 -->
+        <div class="flex items-center justify-between border-b border-[#24242A] pb-3">
+          <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-[#C7FF2E] shadow-[0_0_8px_#C7FF2E]"></span>
+            <h4 class="font-black text-base text-white tracking-tight">訂單排序方式</h4>
+          </div>
+          <button id="btn-close-sort-modal" type="button" class="w-8 h-8 rounded-full bg-[#1E1E24] text-neutral-400 hover:text-white flex items-center justify-center transition" title="關閉">
+            ✕
+          </button>
+        </div>
+
+        <!-- 4 種排序選項 -->
+        <div class="space-y-2">
+          <button type="button" class="modal-sort-opt w-full p-3.5 rounded-2xl border text-left transition btn-spring flex items-center justify-between gap-2" data-sort="latest">
+            <div>
+              <p class="text-sm font-black">🕒 最新訂單</p>
+              <p class="text-[11px] text-neutral-400 font-medium mt-0.5">依最新發布時間排序（預設）</p>
+            </div>
+            <span class="sort-check-icon text-sm font-black"></span>
+          </button>
+
+          <button type="button" class="modal-sort-opt w-full p-3.5 rounded-2xl border text-left transition btn-spring flex items-center justify-between gap-2" data-sort="distance">
+            <div>
+              <p class="text-sm font-black">📍 依離我的距離</p>
+              <p class="text-[11px] text-neutral-400 font-medium mt-0.5">目前位置到上車地點由近到遠</p>
+            </div>
+            <span class="sort-check-icon text-sm font-black"></span>
+          </button>
+
+          <button type="button" class="modal-sort-opt w-full p-3.5 rounded-2xl border text-left transition btn-spring flex items-center justify-between gap-2" data-sort="price">
+            <div>
+              <p class="text-sm font-black">💰 依價格排序</p>
+              <p class="text-[11px] text-neutral-400 font-medium mt-0.5">預估車資由高到低優先顯示</p>
+            </div>
+            <span class="sort-check-icon text-sm font-black"></span>
+          </button>
+
+          <div class="space-y-1.5">
+            <button type="button" class="modal-sort-opt w-full p-3.5 rounded-2xl border text-left transition btn-spring flex items-center justify-between gap-2" data-sort="home">
+              <div class="min-w-0 flex-1">
+                <p class="text-sm font-black">🏠 依離家近（順路回家）</p>
+                <p id="sort-home-location-hint" class="text-[11px] text-neutral-400 font-medium mt-0.5 truncate">尚未設定住家位置，點擊立即設定</p>
+              </div>
+              <span class="sort-check-icon text-sm font-black shrink-0"></span>
+            </button>
+            <div class="flex justify-end px-1">
+              <button id="btn-sort-edit-home" type="button" class="text-[11px] font-bold text-[#C7FF2E] hover:underline">
+                ⚙️ 設定 / 變更住家位置
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==============================================================
+         6.7. 住家位置設定 Modal (供順路回家 / 離家近排序使用) - Pilo 風格
+         ============================================================== -->
+    <div id="home-location-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div class="bg-[#141416] text-white rounded-t-3xl sm:rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-[#2B2B32] space-y-4 animate-in slide-in-from-bottom duration-200">
+        <!-- 頂部標題與關閉 -->
+        <div class="flex items-center justify-between border-b border-[#24242A] pb-3">
+          <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-[#C7FF2E] shadow-[0_0_8px_#C7FF2E]"></span>
+            <h4 class="font-black text-base text-white tracking-tight">🏠 設定住家位置</h4>
+          </div>
+          <button id="btn-close-home-modal" type="button" class="w-8 h-8 rounded-full bg-[#1E1E24] text-neutral-400 hover:text-white flex items-center justify-center transition" title="關閉">
+            ✕
+          </button>
+        </div>
+
+        <p class="text-xs text-neutral-400 leading-relaxed">
+          輸入家裡的<strong class="text-white">區域、地址或特定地標</strong>，開啟「依離家近」排序時，系統會優先幫您找出下車點最靠近家的順路訂單！
+        </p>
+
+        <form id="home-location-form" class="space-y-3">
+          <div>
+            <label class="block text-xs font-black text-neutral-300 mb-1.5">家裡區域 / 地址 / 地標</label>
+            <input id="input-home-address" type="text" placeholder="例：台北市內湖區、基隆廟口、板橋車站" class="w-full px-3.5 py-3 rounded-2xl bg-[#1C1C22] border border-[#2E2E38] focus:border-[#C7FF2E] focus:outline-none text-sm font-bold text-white placeholder-neutral-500">
+          </div>
+
+          <!-- 快捷定位與常用區域 -->
+          <div class="space-y-2">
+            <button id="btn-home-use-current-gps" type="button" class="w-full py-2.5 px-3 rounded-2xl bg-[#1E1E26] hover:bg-[#272732] border border-[#32323E] text-xs font-bold text-[#C7FF2E] flex items-center justify-center gap-1.5 transition btn-spring">
+              <span>📍</span>
+              <span>使用目前 GPS 位置設為住家</span>
+            </button>
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" class="quick-home-area px-2.5 py-1 rounded-full bg-[#1C1C22] hover:bg-[#282832] border border-[#2E2E38] text-[11px] font-bold text-neutral-300 transition" data-area="基隆市仁愛區">基隆仁愛</button>
+              <button type="button" class="quick-home-area px-2.5 py-1 rounded-full bg-[#1C1C22] hover:bg-[#282832] border border-[#2E2E38] text-[11px] font-bold text-neutral-300 transition" data-area="台北市內湖區">台北內湖</button>
+              <button type="button" class="quick-home-area px-2.5 py-1 rounded-full bg-[#1C1C22] hover:bg-[#282832] border border-[#2E2E38] text-[11px] font-bold text-neutral-300 transition" data-area="新北市板橋區">新北板橋</button>
+              <button type="button" class="quick-home-area px-2.5 py-1 rounded-full bg-[#1C1C22] hover:bg-[#282832] border border-[#2E2E38] text-[11px] font-bold text-neutral-300 transition" data-area="桃園市中壢區">桃園中壢</button>
+            </div>
+          </div>
+
+          <p id="home-location-status" class="hidden text-xs font-bold text-center py-1"></p>
+
+          <div class="pt-1 flex items-center gap-2">
+            <button id="btn-clear-home-location" type="button" class="w-1/3 py-3 rounded-2xl bg-[#1E1E24] hover:bg-[#282830] text-neutral-300 font-bold text-xs border border-[#2E2E36] transition btn-spring">
+              清除
+            </button>
+            <button id="btn-save-home-location" type="submit" class="w-2/3 py-3 rounded-2xl bg-[#C7FF2E] hover:bg-[#B8F020] text-[#0F0F0F] font-black text-xs shadow-lg shadow-[#C7FF2E]/25 transition btn-spring tracking-wider">
+              儲存住家位置
+            </button>
+          </div>
+        </form>
       </div>
     </div>
 
