@@ -35,7 +35,8 @@
   let isDriverOnline = localStorage.getItem('flow_taxi_driver_online') !== 'false';
   let currentOrderFilter = 'all'; // 'all' | 'instant' | 'scheduled'
   let currentDistanceFilter = 'all'; // 'all' | '5' | '15' | '30' | '50'
-  let currentFontSize = localStorage.getItem('flow_taxi_driver_font_size') || 'large'; // 'large' | 'medium' | 'small'
+  const savedFontSize = localStorage.getItem('flow_taxi_driver_font_size');
+  let currentFontSize = savedFontSize === 'medium' || savedFontSize === 'small' ? 'medium' : 'large'; // 'large'(大) | 'medium'(小)
   let activeTrip = null;
   let tripStage = 'accepted';
   let pollTimer = null;
@@ -68,19 +69,6 @@
       btnBidClass: 'py-2.5 px-1 text-sm font-black',
       pillClass: 'w-5 h-5 text-[11px] font-bold',
       cardPadding: 'p-3.5 sm:p-4',
-    },
-    small: {
-      distNumClass: 'text-xl font-black text-[#C7FF2E] tracking-tight',
-      distUnitClass: 'text-[10px] font-medium text-neutral-500 tracking-wider',
-      pickupTextClass: 'font-bold text-white text-sm leading-snug break-words',
-      pickupDetailClass: 'font-light text-neutral-400 text-[11px] leading-snug break-words mt-0.5',
-      dropoffTextClass: 'font-semibold text-neutral-300 text-xs leading-snug break-words',
-      dropoffDetailClass: 'font-light text-neutral-400 text-[10px] leading-snug break-words mt-0.5',
-      noteTextClass: 'text-[11px] font-medium',
-      btnNavClass: 'py-1.5 px-1 text-[10px] font-semibold',
-      btnBidClass: 'py-2 px-1 text-xs font-black',
-      pillClass: 'w-4 h-4 text-[10px] font-bold',
-      cardPadding: 'p-3 sm:p-3.5',
     },
   };
 
@@ -1453,11 +1441,6 @@
                   </div>
                 ` : ''}
               </div>
-
-              <!-- 底部時間 (已依要求移除 mock/短單號標籤) -->
-              <div class="pt-2 flex items-center justify-between text-xs text-neutral-400 border-t border-[#222226]">
-                <span>待接單 ${waitTime}</span>
-              </div>
             </div>
 
             <!-- 右側接單主操作按鈕 (依要求：接單清單先移除導航按鈕，僅保留直覺大型接單按鈕) -->
@@ -2486,14 +2469,14 @@
     // 初始化篩選按鈕摘要
     updateFilterSummaryUi();
 
-    // 司機字體大小切換 (大 / 中 / 小) - 緩解長途駕駛視覺疲勞 (Pilo 配色規範)
+    // 司機字體大小切換 (大 / 小，保留原本大與中兩段尺寸) - 緩解長途駕駛視覺疲勞 (Pilo 配色規範)
     function updateFontSizeUi() {
       document.querySelectorAll('.btn-font-size-opt').forEach((btn) => {
         const size = btn.getAttribute('data-size');
         if (size === currentFontSize) {
-          btn.className = 'btn-font-size-opt px-3 py-1 rounded-full transition text-[#0F0F0F] bg-[#C7FF2E] shadow-sm btn-spring font-black';
+          btn.className = 'btn-font-size-opt px-3.5 py-1 rounded-full transition text-[#0F0F0F] bg-[#C7FF2E] shadow-sm btn-spring font-black';
         } else {
-          btn.className = 'btn-font-size-opt px-3 py-1 rounded-full transition text-neutral-400 hover:text-white btn-spring font-bold';
+          btn.className = 'btn-font-size-opt px-3.5 py-1 rounded-full transition text-neutral-400 hover:text-white btn-spring font-bold';
         }
       });
     }
