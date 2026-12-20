@@ -47,7 +47,9 @@
       distNumClass: 'text-3xl font-black text-[#C7FF2E] tracking-tight',
       distUnitClass: 'text-xs font-bold text-neutral-400 tracking-wider',
       pickupTextClass: 'font-black text-white text-lg leading-snug break-words tracking-tight',
-      dropoffTextClass: 'font-extrabold text-neutral-300 text-base leading-snug break-words',
+      pickupDetailClass: 'font-light text-neutral-400 text-xs sm:text-sm leading-snug break-words mt-0.5',
+      dropoffTextClass: 'font-extrabold text-neutral-200 text-base leading-snug break-words',
+      dropoffDetailClass: 'font-light text-neutral-400 text-xs leading-snug break-words mt-0.5',
       noteTextClass: 'text-xs sm:text-sm font-bold',
       btnNavClass: 'py-2.5 px-1.5 text-xs font-bold',
       btnBidClass: 'py-3 px-1 text-base font-black',
@@ -58,7 +60,9 @@
       distNumClass: 'text-2xl font-black text-[#C7FF2E] tracking-tight',
       distUnitClass: 'text-[11px] font-bold text-neutral-400 tracking-wider',
       pickupTextClass: 'font-extrabold text-white text-base leading-snug break-words tracking-tight',
-      dropoffTextClass: 'font-bold text-neutral-300 text-sm leading-snug break-words',
+      pickupDetailClass: 'font-light text-neutral-400 text-xs leading-snug break-words mt-0.5',
+      dropoffTextClass: 'font-bold text-neutral-200 text-sm leading-snug break-words',
+      dropoffDetailClass: 'font-light text-neutral-400 text-[11px] leading-snug break-words mt-0.5',
       noteTextClass: 'text-xs font-semibold',
       btnNavClass: 'py-2 px-1 text-[11px] font-bold',
       btnBidClass: 'py-2.5 px-1 text-sm font-black',
@@ -69,7 +73,9 @@
       distNumClass: 'text-xl font-black text-[#C7FF2E] tracking-tight',
       distUnitClass: 'text-[10px] font-medium text-neutral-500 tracking-wider',
       pickupTextClass: 'font-bold text-white text-sm leading-snug break-words',
-      dropoffTextClass: 'font-semibold text-neutral-400 text-xs leading-snug break-words',
+      pickupDetailClass: 'font-light text-neutral-400 text-[11px] leading-snug break-words mt-0.5',
+      dropoffTextClass: 'font-semibold text-neutral-300 text-xs leading-snug break-words',
+      dropoffDetailClass: 'font-light text-neutral-400 text-[10px] leading-snug break-words mt-0.5',
       noteTextClass: 'text-[11px] font-medium',
       btnNavClass: 'py-1.5 px-1 text-[10px] font-semibold',
       btnBidClass: 'py-2 px-1 text-xs font-black',
@@ -1270,11 +1276,64 @@
       container.classList.remove('hidden');
       const activeSizeStyle = sizeStyles[currentFontSize] || sizeStyles.large;
 
+      // 輔助函式：拆分「主地標 (詳細地址)」為粗體主標題 + 細體副地址；若僅有地址或區域名稱則直接粗體顯示
+      function splitLocationDisplay(rawAddr) {
+        const trimmed = (rawAddr || '').trim();
+        if (!trimmed) return { primary: '', detail: '' };
+        const match = trimmed.match(/^(.+?)\s*[（(]([^（）()]+)[）)]\s*$/);
+        if (match && match[1].trim() && match[2].trim()) {
+          return { primary: match[1].trim(), detail: match[2].trim() };
+        }
+        return { primary: trimmed, detail: '' };
+      }
+
+      // 輔助函式：萃取預約單顯示時間 (MM/DD HH:mm)，顯示於類別標籤旁
+      function formatOrderScheduledTime(ord) {
+        if (ord.scheduled_time) {
+          const d = new Date(ord.scheduled_time);
+          if (!isNaN(d.getTime())) {
+            const mm = String(d.getMonth() + 1).padStart(2, '0');
+            const dd = String(d.getDate()).padStart(2, '0');
+            const hh = String(d.getHours()).padStart(2, '0');
+            const min = String(d.getMinutes()).padStart(2, '0');
+            return `${mm}/${dd} ${hh}:${min}`;
+          }
+        }
+        if (ord.note) {
+          const m = ord.note.match(/預約(?:時間)?\s*[:：]\s*(?:20\d{2}[/-])?(\d{1,2}[/-]\d{1,2}\s+\d{1,2}:\d{2}|\d{1,2}:\d{2})/);
+          if (m && m[1]) return m[1].trim();
+        }
+        return '';
+      }
+
+      // 輔助函式：過濾備註中的內部系統標記、重複類別與預約時間，讓備註精簡俐落
+      function cleanOrderNoteForDisplay(rawNote) {
+        if (!rawNote) return '';
+        const noSys = rawNote.replace(/\[[A-Z0-9_]+(?::[^\]]*)?\]/g, '').trim();
+        const parts = noSys
+          .split(/\s*[·|]\s*/)
+          .map((p) => p.trim())
+          .filter(Boolean)
+          .filter((p) => {
+            // 移除重複的訂單類型（如「⚡ 即時」、「✈️ 機場預約(送機)」）
+            if (/^(?:⚡\s*)?即時(?:單)?$/.test(p)) return false;
+            if (/^(?:✈️\s*)?機場(?:預約|接送)(?:\s*[（(][^）)]+[）)])?$/.test(p)) return false;
+            // 移除已搬移至類別標籤旁的預約時間（如「📅 預約: 2026/12/20 18:00」、「預約時間: ...」）
+            if (/^(?:📅\s*)?預約(?:時間)?\s*[:：]\s*[\d/:\-\s]+(?:出發)?$/.test(p)) return false;
+            return true;
+          })
+          .map((p) => p.replace(/^(?:📅\s*)?預約(?:時間)?\s*[:：]\s*[\d/:\-\s]+\s*/, '').trim())
+          .filter(Boolean);
+        return parts.join(' · ');
+      }
+
       container.innerHTML = filtered.map((ord, idx) => {
         const isAirport = ord.service_type === 'airport' || Boolean(ord.note && ord.note.includes('機場'));
         const isScheduled = Boolean(ord.scheduled_time || (ord.note && ord.note.includes('預約')));
+        const airportSubMatch = (ord.note || '').match(/機場(?:預約|接送)\s*[（(](送機|接機)[）)]/);
+        const airportSubText = airportSubMatch ? ` · ${airportSubMatch[1]}` : '';
         const tagText = isAirport
-          ? '✈️ 機場預約'
+          ? `✈️ 機場預約${airportSubText}`
           : isScheduled
             ? '預約'
             : '即時';
@@ -1288,6 +1347,7 @@
           : isScheduled
             ? 'bg-cyan-400'
             : 'bg-[#C7FF2E] shadow-[0_0_6px_#C7FF2E]';
+        const scheduledTimeLabel = isScheduled ? formatOrderScheduledTime(ord) : '';
 
         // 司機到上車點距離 (距離我 X 公尺 / 距離我 X 公里)
         const rawDist = ord.distance_to_driver_km != null ? Number(ord.distance_to_driver_km) : (ord.distance_km != null ? Number(ord.distance_km) : 1.2);
@@ -1310,13 +1370,12 @@
         const routeDistText = ord.distance_km ? `全程約 ${Math.round(Number(ord.distance_km))} 公里` : '';
         const fareText = ord.fare ? `$${ord.fare}` : (ord.fare_type === 'fixed' ? '一口價' : '跳錶計費');
 
-        // 乘客備註 (過濾所有內部系統標記如 [LAST_BROADCAST:...]、[MOCK_SIMULATION_...] 等)
-        let noteText = (ord.note || '')
-          .replace(/\[[A-Z0-9_]+(?::[^\]]*)?\]/g, '')
-          .replace(/\s*[·|]\s*$/g, '')
-          .replace(/^\s*[·|]\s*/g, '')
-          .replace(/\s{2,}/g, ' ')
-          .trim();
+        // 拆分上下車主地標 (粗體) 與細項地址 (細體)
+        const pickupParts = splitLocationDisplay(ord.pickup_address || '未填寫上車地點');
+        const dropoffParts = splitLocationDisplay(ord.dropoff_address || '');
+
+        // 精簡乘客備註 (不重複類型與預約時間)
+        const noteText = cleanOrderNoteForDisplay(ord.note);
 
         // 接單出價連結 (接單前無需導航按鈕，接到單後才需導航)
         const bidUrl = `/driver/bid?orderId=${encodeURIComponent(ord.id)}&source=web`;
@@ -1329,12 +1388,18 @@
             <!-- 左側主要資訊區 (~75%) -->
             <div class="min-w-0 flex-1 flex flex-col justify-between space-y-2.5">
               <div class="space-y-2">
-                <!-- 標籤列 (Pilo 膠囊標籤體系：Electric Green 即時 / Cyan 預約 / Amber 機場預約) -->
-                <div class="flex items-center gap-1.5 flex-wrap">
+                <!-- 標籤列：類別膠囊 + 預約時間 (若有) -->
+                <div class="flex items-center gap-2 flex-wrap">
                   <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full ${tagPillClass} text-xs font-black tracking-wide">
                     <span class="w-1.5 h-1.5 rounded-full ${tagDotClass}"></span>
                     <span>${tagText}</span>
                   </span>
+                  ${scheduledTimeLabel ? `
+                    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#1F1F26] border border-[#32323E] text-white text-xs font-black tracking-wide">
+                      <span class="text-neutral-400">🕒</span>
+                      <span>${escapeHtml(scheduledTimeLabel)}</span>
+                    </span>
+                  ` : ''}
                 </div>
 
                 <!-- 醒目距離 (已依要求統一改為「距離我 X 公尺 / 距離我 X 公里」) -->
@@ -1344,22 +1409,24 @@
                   <span class="${activeSizeStyle.distUnitClass}">${distUnitText}</span>
                 </div>
 
-                <!-- 上下車地點 (Pilo 圓角點陣視覺) -->
+                <!-- 上下車地點 (有地標+地址時：地標粗體、下方地址細體；僅地址或區域時直接粗體) -->
                 <div class="space-y-2">
                   <!-- 上車點 -->
                   <div class="flex items-start gap-2.5">
                     <span class="${activeSizeStyle.pillClass} rounded-full bg-[#C7FF2E]/15 text-[#C7FF2E] border border-[#C7FF2E]/40 flex items-center justify-center shrink-0 mt-0.5 font-black">上</span>
                     <div class="min-w-0 flex-1">
-                      <p class="${activeSizeStyle.pickupTextClass}">${escapeHtml(ord.pickup_address || '未填寫上車地點')}</p>
+                      <p class="${activeSizeStyle.pickupTextClass}">${escapeHtml(pickupParts.primary)}</p>
+                      ${pickupParts.detail ? `<p class="${activeSizeStyle.pickupDetailClass}">${escapeHtml(pickupParts.detail)}</p>` : ''}
                     </div>
                   </div>
 
                   <!-- 下車點 -->
                   <div class="flex items-start gap-2.5">
-                    ${ord.dropoff_address ? `
+                    ${dropoffParts.primary ? `
                       <span class="${activeSizeStyle.pillClass} rounded-full bg-[#222226] text-neutral-300 border border-[#32323a] flex items-center justify-center shrink-0 mt-0.5 font-bold">下</span>
                       <div class="min-w-0 flex-1">
-                        <p class="${activeSizeStyle.dropoffTextClass}">${escapeHtml(ord.dropoff_address)}</p>
+                        <p class="${activeSizeStyle.dropoffTextClass}">${escapeHtml(dropoffParts.primary)}</p>
+                        ${dropoffParts.detail ? `<p class="${activeSizeStyle.dropoffDetailClass}">${escapeHtml(dropoffParts.detail)}</p>` : ''}
                       </div>
                     ` : `
                       <span class="${activeSizeStyle.pillClass} rounded-full border border-dashed border-neutral-600 text-neutral-500 flex items-center justify-center shrink-0 mt-0.5 font-bold">下</span>
