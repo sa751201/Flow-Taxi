@@ -29,7 +29,7 @@ export interface MockOrderDefinition {
  * - 2 筆機場預約單（含送機 / 接機、航班、行李件數與尺寸備註）
  */
 export const MOCK_ORDERS_DATA: MockOrderDefinition[] = [
-  // 1. 即時單：基隆廟口夜市 ➔ 台北南港展覽館
+  // 1. 即時單：基隆廟口夜市 ➔ 下車地點未填（測試未填下車與無預估金額狀態）
   {
     id: 'mock-test-01',
     customer_id: 'mock_cust_01',
@@ -37,12 +37,10 @@ export const MOCK_ORDERS_DATA: MockOrderDefinition[] = [
     pickup_address: '基隆廟口夜市 (基隆市仁愛區仁三路20號)',
     pickup_lat: 25.1282,
     pickup_lng: 121.7436,
-    dropoff_address: '南港展覽館 1館 (台北市南港區經貿二路1號)',
-    dropoff_lat: 25.0569,
-    dropoff_lng: 121.6172,
-    passenger_count: 2,
-    distance_km: 17.5,
-    fare: 580,
+    dropoff_address: null,
+    passenger_count: 1,
+    distance_km: null,
+    fare: null,
     scheduled_time: null,
     note: `⚡ 即時 · 夜市入口處招手等候 · 無大行李 ${MOCK_ORDER_TAG}`,
   },

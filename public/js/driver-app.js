@@ -1423,7 +1423,8 @@
                     ` : `
                       <span class="${activeSizeStyle.pillClass} rounded-full border border-dashed border-neutral-600 text-neutral-500 flex items-center justify-center shrink-0 mt-0.5 font-bold">下</span>
                       <div class="min-w-0 flex-1">
-                        <p class="${activeSizeStyle.dropoffTextClass} text-neutral-400">未填 <span class="text-xs text-neutral-500 font-normal">(乘客上車後說明)</span></p>
+                        <p class="font-bold text-neutral-500 ${currentFontSize === 'large' ? 'text-base' : 'text-sm'} leading-snug">未填</p>
+                        <p class="${activeSizeStyle.dropoffDetailClass} text-neutral-500">乘客上車後告知目的地</p>
                       </div>
                     `}
                   </div>
