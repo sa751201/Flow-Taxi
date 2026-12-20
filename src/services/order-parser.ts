@@ -26,6 +26,11 @@
 
 export interface ParsedCustomerOrder {
   customerName?: string;
+  phone?: string;
+  serviceType: 'city' | 'airport';
+  airportTransferType?: string;
+  flightNumber?: string;
+  luggage?: string;
   pickupAddress: string;
   dropoffAddress?: string;
   passengerCount: number;
@@ -62,7 +67,7 @@ export function cleanAddressAndExtractTime(raw: string): { address: string; extr
  */
 export function parseCustomerOrderMessage(text: string): ParsedCustomerOrder {
   if (!text || typeof text !== 'string') {
-    return { pickupAddress: '', passengerCount: 1, isOrderTemplate: false };
+    return { serviceType: 'city', pickupAddress: '', passengerCount: 1, isOrderTemplate: false };
   }
 
   const lines = text.split(/\r?\n/);
@@ -70,14 +75,70 @@ export function parseCustomerOrderMessage(text: string): ParsedCustomerOrder {
   let dropoffRaw = '';
   let passengerCount: number | undefined = undefined;
   let customerName: string | undefined = undefined;
+  let phone: string | undefined = undefined;
+  let airportTransferType: string | undefined = undefined;
+  let flightNumber: string | undefined = undefined;
+  let luggage: string | undefined = undefined;
   let rawDate: string | undefined = undefined;
   let rawTime: string | undefined = undefined;
   let customNote: string | undefined = undefined;
   let matchedKeysCount = 0;
+  let hasAirportField = false;
 
   for (const line of lines) {
     const cleaned = line.trim();
     if (!cleaned) continue;
+
+    // 0a. 送機 / 接機
+    const transferMatch = cleaned.match(/^[0-9一二三四五六七八九十\.\s]*(?:送機\s*[/／]\s*接機|接機\s*[/／]\s*送機|接送類型)[\s：:]*(.*)$/i);
+    if (transferMatch) {
+      hasAirportField = true;
+      const val = transferMatch[1].trim();
+      if (val) airportTransferType = val;
+      matchedKeysCount++;
+      continue;
+    }
+
+    // 0b. 航班 (過濾「（接機必填）（出國免填）」等提示文字)
+    const flightMatch = cleaned.match(/^[0-9一二三四五六七八九十\.\s]*(?:航班|航班編號|班機)[\s：:]*(.*)$/i);
+    if (flightMatch) {
+      hasAirportField = true;
+      const val = flightMatch[1]
+        .replace(/[（(]接機必填[）)]/g, '')
+        .replace(/[（(]出國免填[）)]/g, '')
+        .replace(/[（(]送機免填[）)]/g, '')
+        .trim();
+      if (val && val !== '無' && val !== '免填') {
+        flightNumber = val;
+      }
+      matchedKeysCount++;
+      continue;
+    }
+
+    // 0c. 行李件數及尺寸 / 行李及尺吋 / 行李件數 / 行李
+    const luggageMatch = cleaned.match(/^[0-9一二三四五六七八九十\.\s]*(?:行李件數及尺[吋寸]|行李及尺[吋寸]|行李件數|行李數量|行李)[\s：:]*(.*)$/i);
+    if (luggageMatch) {
+      hasAirportField = true;
+      const val = luggageMatch[1]
+        .replace(/[（(]例[:：][^）)]*[）)]/g, '')
+        .trim();
+      if (val && val !== '無' && val !== '免填') {
+        luggage = val;
+      }
+      matchedKeysCount++;
+      continue;
+    }
+
+    // 0d. 電話 / 手機
+    const phoneMatch = cleaned.match(/^[0-9一二三四五六七八九十\.\s]*(?:電話|聯絡電話|手機)[\s：:]+(.+)$/i);
+    if (phoneMatch) {
+      const val = phoneMatch[1].trim();
+      if (val && !val.includes('免填')) {
+        phone = val;
+        matchedKeysCount++;
+      }
+      continue;
+    }
 
     // 1. 暱稱 / 姓名 / 稱呼
     const nameMatch = cleaned.match(/^[0-9一二三四五六七八九十\.\s]*(?:暱稱|姓名|稱呼|乘客|聯絡人)[\s：:]+(.+)$/i);
@@ -113,14 +174,14 @@ export function parseCustomerOrderMessage(text: string): ParsedCustomerOrder {
       continue;
     }
 
-    // 4. 下車地點
+    // 4. 下車地點 / 目的 / 目的地
     if (
       cleaned.includes('下車地點') ||
       cleaned.includes('下車：') ||
       cleaned.includes('下車:') ||
-      /^[0-9一二三四五六七八九十\.\s]*下車[\s：:]*/.test(cleaned)
+      /^[0-9一二三四五六七八九十\.\s]*(?:下車|目的地?)[\s：:]*/.test(cleaned)
     ) {
-      dropoffRaw = cleaned.replace(/^[0-9一二三四五六七八九十\.\s]*[下車地點]+[\s：:]*/, '').trim();
+      dropoffRaw = cleaned.replace(/^[0-9一二三四五六七八九十\.\s]*(?:下車地點|下車|目的地|目的)[\s：:]*/, '').trim();
       matchedKeysCount++;
       continue;
     }
@@ -157,8 +218,8 @@ export function parseCustomerOrderMessage(text: string): ParsedCustomerOrder {
       continue;
     }
 
-    // 8. 備註
-    const noteMatch = cleaned.match(/^[0-9一二三四五六七八九十\.\s]*(?:備註|附註|備註事項)[\s：:]*(.*)$/i);
+    // 8. 備註 (支援前方帶有 ⚠️ / 📌 等符號)
+    const noteMatch = cleaned.match(/^(?:[0-9一二三四五六七八九十\.\s⚠️📌📝]+)?(?:備註事項|備註|附註)[\s：:]*(.*)$/i);
     if (noteMatch) {
       const val = noteMatch[1].trim();
       // 過濾公版預設提示句（如「（請加上區域，方便小編快速尋車）」）
@@ -195,16 +256,28 @@ export function parseCustomerOrderMessage(text: string): ParsedCustomerOrder {
     scheduledTimeText = rawDate;
   }
 
+  // 判斷服務類型（是否為機場接送/預約單）
+  const isAirport =
+    hasAirportField ||
+    Boolean(airportTransferType || flightNumber || luggage) ||
+    text.includes('福露機場') ||
+    text.includes('機場表格');
+
   // 判斷是否為叫車模版訊息
   const isOrderTemplate =
     matchedKeysCount >= 2 ||
     Boolean(cleanPickupAddr) ||
     text.includes('乘車預約單') ||
     text.includes('上車地點') ||
-    (text.includes('上車') && text.includes('下車'));
+    (text.includes('上車') && (text.includes('下車') || text.includes('目的')));
 
   return {
     customerName,
+    phone,
+    serviceType: isAirport ? 'airport' : 'city',
+    airportTransferType,
+    flightNumber,
+    luggage,
     pickupAddress: cleanPickupAddr,
     dropoffAddress: cleanDropoffAddr || undefined,
     passengerCount: passengerCount || 1,
@@ -213,3 +286,4 @@ export function parseCustomerOrderMessage(text: string): ParsedCustomerOrder {
     isOrderTemplate,
   };
 }
+

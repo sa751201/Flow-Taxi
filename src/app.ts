@@ -1381,11 +1381,11 @@ app.post('/api/orders/:orderId/close-window', async (req, res) => {
   }
 });
 
-// 管理員/調試：手動觸發模擬訂單注入或清理 (預設於今晚 19:00:00 自動清理)
+// 管理員/調試：手動觸發模擬訂單注入或清理
 app.post(['/api/mock-orders/seed', '/api/admin/mock-orders/seed'], async (req, res) => {
   try {
     await seedMockOrders();
-    res.json({ success: true, message: '10 筆情境模擬訂單 (6 即時 / 4 預約) 已成功注入！今晚 19:00 後將自動移除。' });
+    res.json({ success: true, message: '5 筆測試模擬訂單 (2 即時 / 1 一般預約 / 2 機場預約，範圍基隆到桃園) 已成功注入！' });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }

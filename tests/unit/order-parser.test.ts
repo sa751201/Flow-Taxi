@@ -86,4 +86,57 @@ describe('Customer Order Parser Unit Tests', () => {
       extractedTime: null,
     });
   });
+
+  it('應正確解析機場預約單表格（含行李件數與尺寸、航班、送機/接機、目的與 ⚠️備註）', () => {
+    const rawText = `🥇🌊福露機場表格🥇🌊
+送機 /接機 ：送機
+航班：（接機必填）（出國免填）
+日期：12/25
+時間：06:30
+上車：基隆市仁愛區孝二路30號
+目的：桃園國際機場 第二航廈
+姓名：陳先生
+電話：0912-345-678
+人數：3
+行李件數及尺寸：3件（2件29吋、1件登機箱）
+⚠️備註：請準備休旅車`;
+
+    const parsed = parseCustomerOrderMessage(rawText);
+
+    expect(parsed.isOrderTemplate).toBe(true);
+    expect(parsed.serviceType).toBe('airport');
+    expect(parsed.airportTransferType).toBe('送機');
+    expect(parsed.flightNumber).toBeUndefined();
+    expect(parsed.pickupAddress).toBe('基隆市仁愛區孝二路30號');
+    expect(parsed.dropoffAddress).toBe('桃園國際機場 第二航廈');
+    expect(parsed.customerName).toBe('陳先生');
+    expect(parsed.phone).toBe('0912-345-678');
+    expect(parsed.passengerCount).toBe(3);
+    expect(parsed.scheduledTimeText).toBe('12/25 06:30');
+    expect(parsed.luggage).toBe('3件（2件29吋、1件登機箱）');
+    expect(parsed.note).toBe('請準備休旅車');
+  });
+
+  it('應相容舊版「行李及尺吋：」與接機航班編號', () => {
+    const rawText = `送機 /接機 ：接機
+航班：BR197
+日期：12/26
+時間：21:30
+上車：桃園國際機場 第一航廈
+目的：中壢火車站
+姓名：林小姐
+人數：2
+行李及尺吋：4件28吋大行李
+⚠️備註：入境後請聯繫`;
+
+    const parsed = parseCustomerOrderMessage(rawText);
+
+    expect(parsed.serviceType).toBe('airport');
+    expect(parsed.airportTransferType).toBe('接機');
+    expect(parsed.flightNumber).toBe('BR197');
+    expect(parsed.luggage).toBe('4件28吋大行李');
+    expect(parsed.pickupAddress).toBe('桃園國際機場 第一航廈');
+    expect(parsed.dropoffAddress).toBe('中壢火車站');
+  });
 });
+

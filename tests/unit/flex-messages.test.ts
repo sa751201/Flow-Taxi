@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   createWelcomeServiceMessage,
+  createAirportRidePromptMessage,
   createGroupDispatchOrderFlexMessage,
   createGroupOrderAssignedFlexMessage,
   createGroupOrderWonFlexMessage,
@@ -101,6 +102,34 @@ describe('createGroupDispatchOrderFlexMessage', () => {
     expect(copyBtn.action.clipboardText).toContain('🟢 上車地點：迪化街水門');
     expect(copyBtn.action.clipboardText).toContain('🔴 下車地點：南港展覽館');
     expect(copyBtn.action.clipboardText).toContain('🛣️ 指定路線：走市民高架');
+  });
+
+  it('機場預約引導訊息與群組派單卡片應包含行李件數欄位與機場標題', () => {
+    const promptMsg = createAirportRidePromptMessage();
+    expect(promptMsg.text).toContain('行李件數及尺寸');
+    const fillIn = (promptMsg.quickReply?.items?.[0]?.action as any)?.fillInText || '';
+    expect(fillIn).toContain('行李件數及尺寸');
+
+    const flexMsg = createGroupDispatchOrderFlexMessage({
+      orderId: 'order-airport-1',
+      pickupAddress: '台北晶華酒店',
+      dropoffAddress: '桃園國際機場 第二航廈',
+      passengerCount: 3,
+      scheduledTimeText: '2026/12/20 18:00',
+      isReservation: true,
+      serviceType: 'airport',
+      airportTransferType: '送機',
+      flightNumber: 'BR197',
+      luggage: '3件 (2件29吋+1件登機箱)',
+      bidUrl: 'https://example.com/bid',
+    });
+
+    const serialized = JSON.stringify(flexMsg.contents);
+    expect(serialized).toContain('✈️ 機場預約單 (送機)');
+    expect(serialized).toContain('🧳 行李件數：');
+    expect(serialized).toContain('3件 (2件29吋+1件登機箱)');
+    expect(serialized).toContain('✈️ 航班編號：');
+    expect(serialized).toContain('BR197');
   });
 });
 

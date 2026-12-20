@@ -265,7 +265,7 @@ export function createAirportRidePromptMessage(): messagingApi.TextMessage {
 姓名：
 電話：
 人數：
-行李及尺吋：
+行李件數及尺寸：（例：2件29吋、1件登機箱）
 ⚠️備註：`;
 
   const replyText = `🥇🌊福露機場表格🥇🌊
@@ -279,7 +279,7 @@ export function createAirportRidePromptMessage(): messagingApi.TextMessage {
 姓名：
 電話：
 人數：
-行李及尺吋：
+行李件數及尺寸：（例：2件29吋、1件登機箱）
 ⚠️備註：`;
 
   return {
@@ -310,6 +310,8 @@ export function buildDispatchCopyText(params: {
   pickupAddress: string;
   dropoffAddress?: string | null;
   fixedRoute?: string | null;
+  luggage?: string | null;
+  flightNumber?: string | null;
 }): string {
   const dropoffText =
     params.dropoffAddress && params.dropoffAddress.trim()
@@ -319,7 +321,18 @@ export function buildDispatchCopyText(params: {
     params.fixedRoute && params.fixedRoute.trim()
       ? params.fixedRoute.trim()
       : '依導航最佳路線';
-  return `🟢 上車地點：${params.pickupAddress}\n🔴 下車地點：${dropoffText}\n🛣️ 指定路線：${routeText}`;
+  const lines = [
+    `🟢 上車地點：${params.pickupAddress}`,
+    `🔴 下車地點：${dropoffText}`,
+    `🛣️ 指定路線：${routeText}`,
+  ];
+  if (params.flightNumber && params.flightNumber.trim()) {
+    lines.push(`✈️ 航班編號：${params.flightNumber.trim()}`);
+  }
+  if (params.luggage && params.luggage.trim()) {
+    lines.push(`🧳 行李件數：${params.luggage.trim()}`);
+  }
+  return lines.join('\n');
 }
 
 /**
@@ -332,6 +345,10 @@ export function createGroupDispatchOrderFlexMessage(params: {
   passengerCount?: number;
   scheduledTimeText?: string;
   isReservation?: boolean;
+  serviceType?: string;
+  luggage?: string;
+  flightNumber?: string;
+  airportTransferType?: string;
   estimatedFare?: number | null;
   fareBreakdown?: string;
   distanceKm?: number;
@@ -342,10 +359,13 @@ export function createGroupDispatchOrderFlexMessage(params: {
   const isDropoffSpecified = Boolean(params.dropoffAddress && params.dropoffAddress.trim());
   const hasDetailedDropoff = isDetailedDropoffAddress(params.dropoffAddress);
   const fixedRouteText = params.fixedRoute?.trim() || '';
+  const isAirport = params.serviceType === 'airport';
   const copyText = buildDispatchCopyText({
     pickupAddress: params.pickupAddress,
     dropoffAddress: params.dropoffAddress,
     fixedRoute: fixedRouteText || null,
+    luggage: params.luggage || null,
+    flightNumber: params.flightNumber || null,
   });
 
   const bodyContents: messagingApi.FlexComponent[] = [
@@ -472,6 +492,58 @@ export function createGroupDispatchOrderFlexMessage(params: {
     });
   }
 
+  if (params.flightNumber && params.flightNumber.trim()) {
+    bodyContents.push({
+      type: 'box',
+      layout: 'horizontal',
+      spacing: 'sm',
+      contents: [
+        {
+          type: 'text',
+          text: '✈️ 航班編號：',
+          color: '#64748b',
+          size: 'sm',
+          flex: 3,
+        },
+        {
+          type: 'text',
+          text: params.flightNumber.trim(),
+          color: '#0f172a',
+          weight: 'bold',
+          size: 'sm',
+          wrap: true,
+          flex: 7,
+        },
+      ],
+    });
+  }
+
+  if (params.luggage && params.luggage.trim()) {
+    bodyContents.push({
+      type: 'box',
+      layout: 'horizontal',
+      spacing: 'sm',
+      contents: [
+        {
+          type: 'text',
+          text: '🧳 行李件數：',
+          color: '#64748b',
+          size: 'sm',
+          flex: 3,
+        },
+        {
+          type: 'text',
+          text: params.luggage.trim(),
+          color: '#b45309',
+          weight: 'bold',
+          size: 'sm',
+          wrap: true,
+          flex: 7,
+        },
+      ],
+    });
+  }
+
   // 需求: 當使用者沒有詳細下車地址時，接單不顯示金額 (只有在有填詳細下車地址或為常客固定金額且計算出有效預估車資時才顯示金額)
   if (
     (hasDetailedDropoff || Boolean(fixedRouteText) || Boolean(params.fareBreakdown?.includes('常客'))) &&
@@ -566,8 +638,12 @@ export function createGroupDispatchOrderFlexMessage(params: {
           contents: [
             {
               type: 'text',
-              text: params.isReservation ? '📅 預約單' : '⚡ 新派單廣播 (市區搭乘)',
-              color: params.isReservation ? '#6ee7b7' : '#38bdf8',
+              text: isAirport
+                ? `✈️ 機場預約單${params.airportTransferType ? ` (${params.airportTransferType})` : ''}`
+                : params.isReservation
+                  ? '📅 預約單'
+                  : '⚡ 新派單廣播 (市區搭乘)',
+              color: isAirport ? '#fbbf24' : params.isReservation ? '#6ee7b7' : '#38bdf8',
               weight: 'bold',
               size: 'sm',
             },

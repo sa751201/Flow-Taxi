@@ -1089,7 +1089,7 @@
       return;
     }
     try {
-      const url = `/api/dispatch/nearby-orders?lat=${currentGps.lat}&lng=${currentGps.lng}&radiusKm=50`;
+      const url = `/api/dispatch/nearby-orders?lat=${currentGps.lat}&lng=${currentGps.lng}&radiusKm=100`;
       const res = await fetch(url);
       if (!res.ok) return;
 
@@ -1224,13 +1224,15 @@
 
     if (offlineState) offlineState.classList.add('hidden');
 
-    // 2. 依照分類與距離篩選 (全部 / ⚡ 即時 / 📅 預約 & 距離限制)
+    // 2. 依照分類與距離篩選 (全部 / ⚡ 即時 / 📅 預約 / ✈️ 機場 & 距離限制)
     const list = Array.isArray(orders) ? orders : [];
     const filtered = list.filter((ord) => {
       // 類別篩選
-      const isSched = Boolean(ord.note && ord.note.includes('預約'));
-      if (currentOrderFilter === 'instant' && isSched) return false;
+      const isAirport = ord.service_type === 'airport' || Boolean(ord.note && ord.note.includes('機場'));
+      const isSched = Boolean(ord.scheduled_time || (ord.note && ord.note.includes('預約')));
+      if (currentOrderFilter === 'instant' && (isSched || isAirport)) return false;
       if (currentOrderFilter === 'scheduled' && !isSched) return false;
+      if (currentOrderFilter === 'airport' && !isAirport) return false;
 
       // 距離篩選 (全部 / 5km / 15km / 30km / 50km)
       if (currentDistanceFilter !== 'all') {
@@ -1264,11 +1266,23 @@
       const activeSizeStyle = sizeStyles[currentFontSize] || sizeStyles.large;
 
       container.innerHTML = filtered.map((ord, idx) => {
-        const isScheduled = Boolean(ord.note && ord.note.includes('預約'));
-        const tagText = isScheduled ? '預約' : '即時';
-        const tagPillClass = isScheduled
-          ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/40'
-          : 'bg-[#C7FF2E]/15 text-[#C7FF2E] border border-[#C7FF2E]/40';
+        const isAirport = ord.service_type === 'airport' || Boolean(ord.note && ord.note.includes('機場'));
+        const isScheduled = Boolean(ord.scheduled_time || (ord.note && ord.note.includes('預約')));
+        const tagText = isAirport
+          ? '✈️ 機場預約'
+          : isScheduled
+            ? '預約'
+            : '即時';
+        const tagPillClass = isAirport
+          ? 'bg-amber-400/15 text-amber-300 border border-amber-400/40'
+          : isScheduled
+            ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/40'
+            : 'bg-[#C7FF2E]/15 text-[#C7FF2E] border border-[#C7FF2E]/40';
+        const tagDotClass = isAirport
+          ? 'bg-amber-400 shadow-[0_0_6px_#fbbf24]'
+          : isScheduled
+            ? 'bg-cyan-400'
+            : 'bg-[#C7FF2E] shadow-[0_0_6px_#C7FF2E]';
 
         // 司機到上車點距離 (距離我 X 公尺 / 距離我 X 公里)
         const rawDist = ord.distance_to_driver_km != null ? Number(ord.distance_to_driver_km) : (ord.distance_km != null ? Number(ord.distance_km) : 1.2);
@@ -1296,6 +1310,7 @@
           .replace(/\[DRIVER_ARRIVED\]/g, '')
           .replace(/\[SHORT_TRIP_FLAGGED\]/g, '')
           .replace(/\[MOCK_SIMULATION_20261112\]/g, '')
+          .replace(/\[MOCK_SIMULATION_TEST\]/g, '')
           .trim();
 
         // 接單出價連結 (接單前無需導航按鈕，接到單後才需導航)
@@ -1309,10 +1324,10 @@
             <!-- 左側主要資訊區 (~75%) -->
             <div class="min-w-0 flex-1 flex flex-col justify-between space-y-2.5">
               <div class="space-y-2">
-                <!-- 標籤列 (Pilo 膠囊標籤體系：Electric Green 即時 / Cyan 預約，已依要求移除車隊標籤) -->
+                <!-- 標籤列 (Pilo 膠囊標籤體系：Electric Green 即時 / Cyan 預約 / Amber 機場預約) -->
                 <div class="flex items-center gap-1.5 flex-wrap">
                   <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full ${tagPillClass} text-xs font-black tracking-wide">
-                    <span class="w-1.5 h-1.5 rounded-full ${isScheduled ? 'bg-cyan-400' : 'bg-[#C7FF2E] shadow-[0_0_6px_#C7FF2E]'}"></span>
+                    <span class="w-1.5 h-1.5 rounded-full ${tagDotClass}"></span>
                     <span>${tagText}</span>
                   </span>
                 </div>
@@ -1355,14 +1370,14 @@
                   ${routeDistText ? `<span class="text-neutral-400">${routeDistText}</span>` : ''}
                   ${routeDistText && fareText ? `<span class="text-neutral-600">·</span>` : ''}
                   ${fareText ? `<span class="font-extrabold text-[#C7FF2E]">${fareText}</span>` : ''}
-                  ${ord.passengers ? `<span class="text-neutral-500">· 乘客 ${ord.passengers} 人</span>` : ''}
+                  ${(ord.passenger_count || ord.passengers) ? `<span class="text-neutral-400">· 乘客 ${ord.passenger_count || ord.passengers} 人</span>` : ''}
                 </div>
 
-                <!-- 醒目備註 (Amber Accent 高對比警示框) -->
+                <!-- 醒目備註 (Amber Accent 高對比警示框，支援換行完整顯示行李件數與航班) -->
                 ${noteText ? `
-                  <div class="rounded-xl bg-[#231e13] border border-amber-500/40 px-2.5 py-1 text-amber-300 ${activeSizeStyle.noteTextClass} flex items-center gap-1.5">
+                  <div class="rounded-xl bg-[#231e13] border border-amber-500/40 px-2.5 py-1.5 text-amber-300 ${activeSizeStyle.noteTextClass} flex items-start gap-1.5">
                     <span class="text-amber-400 font-black shrink-0">備註：</span>
-                    <span class="font-bold truncate">${escapeHtml(noteText)}</span>
+                    <span class="font-bold leading-snug break-words">${escapeHtml(noteText)}</span>
                   </div>
                 ` : ''}
               </div>
@@ -2283,6 +2298,7 @@
         all: '全部',
         instant: '⚡即時',
         scheduled: '📅預約',
+        airport: '✈️機場',
       };
       const distMap = {
         all: '距離不限',

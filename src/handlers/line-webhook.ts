@@ -187,7 +187,7 @@ export async function handleLineEvents(events: WebhookEvent[]) {
           });
 
           // 若預約時間已進入前 1 小時內，立即觸發檢查發送出車通知
-          checkAndSendReservationReminders().catch(() => {});
+          checkAndSendReservationReminders().catch(() => { });
           continue;
         }
 
@@ -884,8 +884,8 @@ export async function handleLineEvents(events: WebhookEvent[]) {
           // 1:1 OA 傳給客人完整文案
           if (activeOrder.customer_id) {
             try {
-              const passengerMessage = 
-`司機已回報 您上車囉
+              const passengerMessage =
+                `司機已回報 您上車囉
 感謝搭乘 歡迎您再次預約
 溫馨提醒
 下車請記得隨身物品
@@ -1089,7 +1089,7 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
                 },
               ],
             });
-            checkAndSendReservationReminders().catch(() => {});
+            checkAndSendReservationReminders().catch(() => { });
           }
           continue;
         }
@@ -1135,14 +1135,14 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
 
           // 自動依資料庫身分同步 Rich Menu（司機工作台 vs 乘客選單）
           if (userSource.userId) {
-            syncUserRichMenuByRole(userSource.userId).catch(() => {});
+            syncUserRichMenuByRole(userSource.userId).catch(() => { });
           }
 
           // A. 檢查是否命中「靜默問題/特殊關鍵字」（客訴、退費、遺失物、找客服等）
           const silentCheck = checkSilentQuestion(text);
           if (silentCheck.isSilent) {
             console.log(`🔇 [Silent Question] 乘客訊息命中靜默問題: "${silentCheck.matchedKeyword}" (${silentCheck.category})，保持靜默不回覆。`);
-            
+
             // 若規則設定需通報，推播提醒至幹部群組
             if (silentCheck.notifyAdmin && env.ADMIN_GROUP_ID) {
               let passengerName = '乘客';
@@ -1662,12 +1662,12 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
             });
             continue;
           } else if (
-            (text.includes('上車') || text.includes('1.')) &&
-            (text.includes('下車') || text.includes('2.')) ||
+            ((text.includes('上車') || text.includes('1.')) &&
+              (text.includes('下車') || text.includes('目的') || text.includes('2.'))) ||
             text.includes('乘車預約單')
           ) {
             // ==========================================
-            // 乘客送出叫車資訊 (格式解析與派單)
+            // 乘客送出叫車 / 機場預約資訊 (格式解析與派單)
             // ==========================================
             const parsedOrder = parseCustomerOrderMessage(text);
             const pickupAddr = parsedOrder.pickupAddress;
@@ -1676,40 +1676,57 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
             const scheduledTimeText = parsedOrder.scheduledTimeText;
             const customerName = parsedOrder.customerName;
             const customerNote = parsedOrder.note;
+            const serviceType = parsedOrder.serviceType;
+            const luggage = parsedOrder.luggage;
+            const flightNumber = parsedOrder.flightNumber;
+            const airportTransferType = parsedOrder.airportTransferType;
 
-            // 需求 1: 這四個資訊中必填的只有 1.上車地點。
-            // 如果沒填卻送出的話，1:1 OA 回覆請至少要填寫上車地點，並再次帶入空白的 [1-4] 點乘車資訊到輸入框中。
+            // 需求 1: 必填的至少要有上車地點。
+            // 如果沒填卻送出的話，1:1 OA 回覆請至少要填寫上車地點，並再次帶入空白範本。
             if (!pickupAddr) {
-              console.log(`[Line Webhook] 乘客 ${userSource.userId} 未填寫上車地點，提示補填並帶入空白範本`);
-              const blankRideFillIn = `1. 上車地點：
+              console.log(`[Line Webhook] 乘客 ${userSource.userId} 未填寫上車地點，提示補填並帶入空白範本 (serviceType=${serviceType})`);
+              if (serviceType === 'airport') {
+                await lineClient.replyMessage({
+                  replyToken,
+                  messages: [
+                    {
+                      type: 'text',
+                      text: '⚠️ 請至少填寫【上車】地點才能為您安排機場接送喔！請點選下方按鈕重新帶入表格填寫（別忘了填寫行李件數與尺寸）：',
+                      quickReply: createAirportRidePromptMessage().quickReply,
+                    },
+                  ],
+                });
+              } else {
+                const blankRideFillIn = `1. 上車地點：
 2. 下車地點：
 3. 人數：
 4. 乘車時間：`;
 
-              await lineClient.replyMessage({
-                replyToken,
-                messages: [
-                  {
-                    type: 'text',
-                    text: '⚠️ 請至少填寫【1. 上車地點】才能為您安排車輛喔！請點選下方按鈕重新帶入格式填寫：',
-                    quickReply: {
-                      items: [
-                        {
-                          type: 'action',
-                          action: {
-                            type: 'postback',
-                            label: '📝 填寫上車地點',
-                            data: 'action=service_select&service=city_ride',
-                            displayText: '填寫叫車資訊',
-                            inputOption: 'openKeyboard',
-                            fillInText: blankRideFillIn,
+                await lineClient.replyMessage({
+                  replyToken,
+                  messages: [
+                    {
+                      type: 'text',
+                      text: '⚠️ 請至少填寫【1. 上車地點】才能為您安排車輛喔！請點選下方按鈕重新帶入格式填寫：',
+                      quickReply: {
+                        items: [
+                          {
+                            type: 'action',
+                            action: {
+                              type: 'postback',
+                              label: '📝 填寫上車地點',
+                              data: 'action=service_select&service=city_ride',
+                              displayText: '填寫叫車資訊',
+                              inputOption: 'openKeyboard',
+                              fillInText: blankRideFillIn,
+                            },
                           },
-                        },
-                      ],
+                        ],
+                      },
                     },
-                  },
-                ],
-              });
+                  ],
+                });
+              }
               continue;
             }
 
@@ -1719,7 +1736,9 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
               messages: [
                 {
                   type: 'text',
-                  text: '正在聯絡司機中，1 分鐘內將回覆',
+                  text: serviceType === 'airport'
+                    ? '已收到您的機場預約需求，正在為您安排合適車型與司機，1 分鐘內將回覆 ✈️'
+                    : '正在聯絡司機中，1 分鐘內將回覆',
                 },
               ],
             });
@@ -1733,7 +1752,7 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
                   if (customerId && env.DATABASE_URL) {
                     const displayName = customerName || 'LINE 乘客';
                     await query(
-                      `INSERT INTO customers (line_user_id, display_name) VALUES ($1, $2) ON CONFLICT (line_user_id) DO UPDATE SET display_name = EXCLUDED.display_name WHERE customers.display_name = 'LINE 乘客' OR customers.display_name IS NULL;`,
+                        `INSERT INTO customers (line_user_id, display_name) VALUES ($1, $2) ON CONFLICT (line_user_id) DO UPDATE SET display_name = EXCLUDED.display_name WHERE customers.display_name = 'LINE 乘客' OR customers.display_name IS NULL;`,
                       [customerId, displayName]
                     );
                   }
@@ -1775,11 +1794,11 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
                 } else if (hasDetailedDropoff) {
                   dropoffGeo = await geocodeAddress(dropoffAddr);
                   fareResult = calculateFare(
-                    'city',
+                    serviceType,
                     pickupGeo.lat, pickupGeo.lng,
                     dropoffGeo.lat, dropoffGeo.lng
                   );
-                  console.log(`[Line Webhook] 預估車資(正常費率): $${fareResult.estimatedFare} (${fareResult.distanceKm}km, ${fareResult.fareBreakdown})`);
+                  console.log(`[Line Webhook] 預估車資(${serviceType}): $${fareResult.estimatedFare} (${fareResult.distanceKm}km, ${fareResult.fareBreakdown})`);
                 } else {
                   console.log('[Line Webhook] 乘客未提供詳細下車地址，接單不顯示金額，待司機回報下車時必填');
                 }
@@ -1790,8 +1809,13 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
                 const isReservation = Boolean(parsedReservation?.isReservation);
                 const effectiveScheduledText = parsedReservation?.formattedText || scheduledTimeText;
 
-                // 組合訂單備註 (包含乘客暱稱、預約時間、自填備註)
+                // 組合訂單備註 (包含機場類型、航班、行李件數、乘客暱稱、預約時間、自填備註)
                 const noteParts: string[] = [];
+                if (serviceType === 'airport') {
+                  noteParts.push(`✈️ 機場預約${airportTransferType ? `(${airportTransferType})` : ''}`);
+                }
+                if (flightNumber) noteParts.push(`航班: ${flightNumber}`);
+                if (luggage) noteParts.push(`🧳 行李: ${luggage}`);
                 if (customerName) noteParts.push(`乘客: ${customerName}`);
                 if (effectiveScheduledText) noteParts.push(`預約時間: ${effectiveScheduledText}`);
                 if (customerNote) noteParts.push(`備註: ${customerNote}`);
@@ -1800,7 +1824,7 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
                 // 建立訂單 (status: pending)
                 const newOrder = await createOrder({
                   customer_id: customerId || 'UNKNOWN_CUSTOMER',
-                  service_type: 'city',
+                  service_type: serviceType,
                   pickup_address: pickupAddr,
                   pickup_lat: pickupGeo.lat,
                   pickup_lng: pickupGeo.lng,
@@ -1815,7 +1839,7 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
                   note: finalOrderNote,
                 });
 
-                console.log(`[Line Webhook] 訂單 ${newOrder.id} 建立成功！(預約單: ${isReservation})`);
+                console.log(`[Line Webhook] 訂單 ${newOrder.id} 建立成功！(類型: ${serviceType}, 預約單: ${isReservation}, 行李: ${luggage || '無'})`);
 
                 // 司機接單 LIFF 網址
                 const bidUrl = env.LIFF_ID
@@ -1853,6 +1877,10 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
                       passengerCount: passengerCount || 1,
                       scheduledTimeText: effectiveScheduledText,
                       isReservation: isReservation,
+                      serviceType: serviceType,
+                      luggage: luggage,
+                      flightNumber: flightNumber,
+                      airportTransferType: airportTransferType,
                       estimatedFare: fareResult ? fareResult.estimatedFare : undefined,
                       fareBreakdown: fareResult ? fareResult.fareBreakdown : undefined,
                       distanceKm: fareResult ? fareResult.distanceKm : undefined,
