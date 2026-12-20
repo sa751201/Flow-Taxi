@@ -119,6 +119,7 @@
   let radarDriverMarker = null;
   let radarCircle = null;
   let radarOrderMarkers = [];
+  let hasAutoFittedCurrentMapVisit = false;
   let trackingMap = null;
   let trackingMarkers = [];
   let trackingPolyline = null;
@@ -832,6 +833,52 @@
 
       radarOrderMarkers.push(marker);
     });
+
+    // 若司機目前正在地圖頁且本次進入尚未自動縮放，當訂單資料載入後立即自動調整縮放至涵蓋最近訂單
+    const mapSection = document.getElementById('view-map');
+    if (mapSection && !mapSection.classList.contains('hidden') && !hasAutoFittedCurrentMapVisit && orders.length > 0) {
+      fitRadarMapToNearestOrder();
+    }
+  }
+
+  /**
+   * 自動調整雷達地圖縮放 (Scale)，確保司機目前位置與距離最近的第一張訂單皆完整落在可視範圍內
+   */
+  function fitRadarMapToNearestOrder() {
+    if (!radarMap || typeof L === 'undefined') return;
+    const validOrders = (Array.isArray(nearbyOrders) ? nearbyOrders : []).filter(
+      (o) => o && o.pickup_lat != null && o.pickup_lng != null && !isNaN(Number(o.pickup_lat)) && !isNaN(Number(o.pickup_lng))
+    );
+
+    if (validOrders.length === 0) {
+      radarMap.setView([currentGps.lat, currentGps.lng], 15, { animate: true });
+      return;
+    }
+
+    // 找出距離司機目前位置最近的第一張訂單
+    let nearest = validOrders[0];
+    let minDist = calcHaversineKm(currentGps.lat, currentGps.lng, Number(nearest.pickup_lat), Number(nearest.pickup_lng));
+    for (let i = 1; i < validOrders.length; i++) {
+      const o = validOrders[i];
+      const d = calcHaversineKm(currentGps.lat, currentGps.lng, Number(o.pickup_lat), Number(o.pickup_lng));
+      if (d < minDist) {
+        minDist = d;
+        nearest = o;
+      }
+    }
+
+    const bounds = L.latLngBounds([
+      [currentGps.lat, currentGps.lng],
+      [Number(nearest.pickup_lat), Number(nearest.pickup_lng)],
+    ]);
+
+    radarMap.fitBounds(bounds, {
+      paddingTopLeft: [56, 100],     // 上方保留足夠空間讓大型乘客搶單氣泡不被切到
+      paddingBottomRight: [56, 115], // 下方避開底部狀態卡片
+      maxZoom: 15,
+      animate: true,
+    });
+    hasAutoFittedCurrentMapVisit = true;
   }
 
   async function fetchGeocode(address) {
@@ -2209,15 +2256,16 @@
       if (viewDashboard) viewDashboard.classList.remove('hidden');
     } else if (viewName === 'map') {
       if (viewMap) viewMap.classList.remove('hidden');
+      hasAutoFittedCurrentMapVisit = false;
       if (!radarMap) {
         initLeafletRadarMap();
       }
       setTimeout(() => {
         if (radarMap) {
           radarMap.invalidateSize(true);
-          radarMap.panTo([currentGps.lat, currentGps.lng]);
+          fitRadarMapToNearestOrder();
         }
-      }, 100);
+      }, 120);
     } else if (viewName === 'history') {
       if (viewHistory) viewHistory.classList.remove('hidden');
       loadHistoryOrders();
@@ -2879,11 +2927,11 @@
       fetchNearbyOrders();
     });
 
-    // 地圖重置中心點按鈕
+    // 地圖重置中心點按鈕（自動縮放涵蓋自己與最近一張單）
     document.getElementById('btn-recenter-map')?.addEventListener('click', () => {
       startGpsTracking();
       if (radarMap) {
-        radarMap.panTo([currentGps.lat, currentGps.lng]);
+        fitRadarMapToNearestOrder();
       }
     });
 
