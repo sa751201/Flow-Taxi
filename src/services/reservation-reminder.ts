@@ -14,6 +14,7 @@ import { getDriverById } from '../db/queries/drivers.js';
 import { Order } from '../types/dispatch.js';
 import {
   extractScheduledTimeText,
+  extractOrderMetadataFromNote,
   getScheduledDate,
   isReservationOrder,
   hasDriverAck,
@@ -64,6 +65,7 @@ export async function broadcastReservationOrderToGroup(
   if (!targetGroupId) return false;
 
   try {
+    const noteMeta = extractOrderMetadataFromNote(order.note);
     const dispatchFlex = createGroupDispatchOrderFlexMessage({
       orderId: order.id,
       pickupAddress: order.pickup_address,
@@ -71,6 +73,11 @@ export async function broadcastReservationOrderToGroup(
       passengerCount: order.passenger_count || 1,
       scheduledTimeText: scheduledText,
       isReservation: true,
+      serviceType: order.service_type,
+      airportTransferType: noteMeta.airportTransferType,
+      flightNumber: noteMeta.flightNumber,
+      luggage: noteMeta.luggage,
+      note: noteMeta.cleanNote,
       estimatedFare: order.fare ? Number(order.fare) : undefined,
       distanceKm: order.distance_km ? Number(order.distance_km) : undefined,
       fixedRoute: extractFixedRoute(order),

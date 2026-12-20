@@ -1881,6 +1881,7 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
                       luggage: luggage,
                       flightNumber: flightNumber,
                       airportTransferType: airportTransferType,
+                      note: customerNote,
                       estimatedFare: fareResult ? fareResult.estimatedFare : undefined,
                       fareBreakdown: fareResult ? fareResult.fareBreakdown : undefined,
                       distanceKm: fareResult ? fareResult.distanceKm : undefined,

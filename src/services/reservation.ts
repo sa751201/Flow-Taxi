@@ -174,23 +174,95 @@ export const RESERVATION_NO_DRIVER_CUTOFF_BEFORE_MS = 60 * 60 * 1000; // 出發�
 export const RESERVATION_DRIVER_ACK_TIMEOUT_MS = 60 * 60 * 1000; // 司機接預約單後 1 小時內未按「我知道了」，管理員可重啟派單
 
 /**
- * 萃取乾淨的預約乘車時間顯示文字（移除系統內部標記 tag）
+ * 萃取乾淨的預約乘車時間顯示文字（優先使用 scheduled_time，絕不混入行李或備註文字）
  */
 export function extractScheduledTimeText(order: {
   scheduled_time?: Date | string | null;
   note?: string | null;
 }): string {
-  if (order.note) {
-    const cleaned = order.note
-      .replace(/\[[^\]]*\]/g, '')
-      .replace('預約時間:', '')
-      .trim();
-    if (cleaned) return cleaned;
-  }
   if (order.scheduled_time) {
-    return formatScheduledTime(order.scheduled_time);
+    const d = new Date(order.scheduled_time);
+    if (!isNaN(d.getTime())) {
+      return formatScheduledTime(d);
+    }
+  }
+  if (order.note) {
+    const noTags = order.note.replace(/\[[^\]]*\]/g, '').trim();
+    const parts = noTags.split(/\s*[·|]\s*/).map((p) => p.trim()).filter(Boolean);
+    for (const part of parts) {
+      const m = part.match(/^(?:📅\s*)?預約(?:時間)?\s*[:：]\s*(.+)$/);
+      if (m && m[1]) {
+        return m[1].replace(/\s*出發$/, '').trim();
+      }
+    }
+    // 兜底：若整段 note 本身就是純預約時間字串（舊資料格式）
+    const cleaned = noTags.replace(/^預約時間\s*[:：]\s*/, '').trim();
+    if (cleaned && parseScheduledTimeString(cleaned)) {
+      return cleaned;
+    }
   }
   return '';
+}
+
+/**
+ * 從訂單 note 中萃取結構化附加欄位（機場接送類型、航班、行李件數）以及去重後的精簡備註
+ */
+export function extractOrderMetadataFromNote(rawNote?: string | null): {
+  airportTransferType?: string;
+  flightNumber?: string;
+  luggage?: string;
+  cleanNote?: string;
+} {
+  if (!rawNote) return {};
+  const noSys = rawNote.replace(/\[[A-Z0-9_]+(?::[^\]]*)?\]/g, '').trim();
+  const parts = noSys.split(/\s*[·|]\s*/).map((p) => p.trim()).filter(Boolean);
+
+  let airportTransferType: string | undefined;
+  let flightNumber: string | undefined;
+  let luggage: string | undefined;
+  const remaining: string[] = [];
+
+  for (const part of parts) {
+    // 1. 機場類別 (例: ✈️ 機場預約(送機))
+    const airportMatch = part.match(/^(?:✈️\s*)?機場(?:預約|接送)(?:\s*[（(](送機|接機)[）)])?$/);
+    if (airportMatch) {
+      if (airportMatch[1]) airportTransferType = airportMatch[1];
+      continue;
+    }
+    // 2. 重複即時標籤
+    if (/^(?:⚡\s*)?即時(?:單)?$/.test(part)) {
+      continue;
+    }
+    // 3. 預約時間段（已顯示於類別旁）
+    if (/^(?:📅\s*)?預約(?:時間)?\s*[:：]\s*[\d/:\-\s]+(?:出發)?$/.test(part)) {
+      continue;
+    }
+    // 4. 航班
+    const flightMatch = part.match(/^(?:✈️\s*)?航班(?:編號)?\s*[:：]\s*(.+)$/);
+    if (flightMatch && flightMatch[1]) {
+      flightNumber = flightMatch[1].trim();
+      continue;
+    }
+    // 5. 行李件數
+    const luggageMatch = part.match(/^(?:🧳\s*)?行李(?:件數(?:及尺[吋寸])?)?\s*[:：]\s*(.+)$/);
+    if (luggageMatch && luggageMatch[1]) {
+      luggage = luggageMatch[1].trim();
+      continue;
+    }
+    // 6. 其餘實質備註（移除可能殘留的前綴）
+    const cleanedPart = part
+      .replace(/^(?:📅\s*)?預約(?:時間)?\s*[:：]\s*[\d/:\-\s]+\s*/, '')
+      .replace(/^備註\s*[:：]\s*/, '')
+      .trim();
+    if (cleanedPart) remaining.push(cleanedPart);
+  }
+
+  return {
+    airportTransferType,
+    flightNumber,
+    luggage,
+    cleanNote: remaining.length > 0 ? remaining.join(' · ') : undefined,
+  };
 }
 
 /**

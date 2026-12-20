@@ -112,8 +112,8 @@ describe('createGroupDispatchOrderFlexMessage', () => {
 
     const flexMsg = createGroupDispatchOrderFlexMessage({
       orderId: 'order-airport-1',
-      pickupAddress: '台北晶華酒店',
-      dropoffAddress: '桃園國際機場 第二航廈',
+      pickupAddress: '台北晶華酒店 (台北市中山區中山北路二段39巷3號)',
+      dropoffAddress: '桃園國際機場 第二航廈 (桃園市大園區航站南路9號出境大廳)',
       passengerCount: 3,
       scheduledTimeText: '2026/12/20 18:00',
       isReservation: true,
@@ -121,15 +121,43 @@ describe('createGroupDispatchOrderFlexMessage', () => {
       airportTransferType: '送機',
       flightNumber: 'BR197',
       luggage: '3件 (2件29吋+1件登機箱)',
+      note: '請協助搬運',
       bidUrl: 'https://example.com/bid',
     });
 
-    const serialized = JSON.stringify(flexMsg.contents);
-    expect(serialized).toContain('✈️ 機場預約單 (送機)');
-    expect(serialized).toContain('🧳 行李件數：');
-    expect(serialized).toContain('3件 (2件29吋+1件登機箱)');
-    expect(serialized).toContain('✈️ 航班編號：');
-    expect(serialized).toContain('BR197');
+    const bubble = flexMsg.contents as any;
+    const headerJson = JSON.stringify(bubble.header);
+    const bodyJson = JSON.stringify(bubble.body);
+
+    // 類別與預約時間並列在 Header，不佔用 Body 備註空間
+    expect(headerJson).toContain('✈️ 機場預約單 (送機)');
+    expect(headerJson).toContain('12/20 18:00');
+    expect(bodyJson).not.toContain('⏰ 乘車時間：');
+
+    // 上下車地點拆分為粗體主地標 + 細體副地址
+    expect(bodyJson).toContain('"text":"台北晶華酒店","color":"#0f172a","weight":"bold"');
+    expect(bodyJson).toContain('"text":"台北市中山區中山北路二段39巷3號","color":"#64748b","weight":"regular"');
+
+    // 航班、行李與精簡備註清楚呈現
+    expect(bodyJson).toContain('🧳 行李件數：');
+    expect(bodyJson).toContain('3件 (2件29吋+1件登機箱)');
+    expect(bodyJson).toContain('✈️ 航班編號：');
+    expect(bodyJson).toContain('BR197');
+    expect(bodyJson).toContain('請協助搬運');
+  });
+
+  it('若僅有純地址或區域名稱（無括號細地址），LINE Flex 應直接單行粗體顯示', () => {
+    const flexMsg = createGroupDispatchOrderFlexMessage({
+      orderId: 'order-plain-addr',
+      pickupAddress: '台北市敬業三路11號',
+      dropoffAddress: '士林',
+      passengerCount: 2,
+      bidUrl: 'https://example.com/bid',
+    });
+
+    const bodyJson = JSON.stringify((flexMsg.contents as any).body);
+    expect(bodyJson).toContain('"text":"台北市敬業三路11號","color":"#0f172a","weight":"bold"');
+    expect(bodyJson).toContain('"text":"士林","color":"#0f172a","weight":"bold"');
   });
 });
 

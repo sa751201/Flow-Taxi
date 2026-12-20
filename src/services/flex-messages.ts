@@ -336,7 +336,41 @@ export function buildDispatchCopyText(params: {
 }
 
 /**
+ * 拆分地點字串為「粗體主地標」與「細體詳細地址」
+ * - 「台北晶華酒店 (台北市中山區中山北路二段39巷3號)」➔ { primary: '台北晶華酒店', detail: '台北市中山區中山北路二段39巷3號' }
+ * - 「台北市敬業三路11號」或「士林」➔ { primary: 原字串, detail: '' }（直接粗體顯示）
+ */
+export function splitLocationForFlex(rawAddr?: string | null): { primary: string; detail: string } {
+  const trimmed = (rawAddr || '').trim();
+  if (!trimmed) return { primary: '', detail: '' };
+  const match = trimmed.match(/^(.+?)\s*[（(]([^（）()]+)[）)]\s*$/);
+  if (match && match[1].trim() && match[2].trim()) {
+    return { primary: match[1].trim(), detail: match[2].trim() };
+  }
+  return { primary: trimmed, detail: '' };
+}
+
+/**
+ * 精簡預約時間格式以顯示於類別標籤旁（如 2026/12/20 18:00 ➔ 12/20 18:00）
+ */
+function formatCompactScheduledTime(raw?: string | null): string {
+  if (!raw) return '';
+  const cleaned = raw
+    .replace(/\[[^\]]*\]/g, '')
+    .replace(/^(?:📅\s*)?預約(?:時間)?\s*[:：]\s*/, '')
+    .trim();
+  // 若為今年 YYYY/MM/DD HH:mm，精簡為 MM/DD HH:mm
+  const m = cleaned.match(/^20\d{2}[/-](\d{1,2}[/-]\d{1,2}\s+\d{1,2}:\d{2})/);
+  if (m && m[1]) return m[1];
+  return cleaned;
+}
+
+/**
  * 建立司機群組派單廣播卡片 (Tier 1: 僅顯示乘客人數、上車點、下車點，不揭露電話姓氏)
+ * 視覺排版同步 Web 司機端：
+ * - 預約時間顯示於頂部類別標籤旁，不佔用下方備註空間
+ * - 上下車地點：有地標+括號地址時「地標粗體、下方地址細體」；僅地址或區域名稱時直接粗體
+ * - 備註去除重複類別與預約時間，維持精簡俐落
  */
 export function createGroupDispatchOrderFlexMessage(params: {
   orderId: string;
@@ -349,6 +383,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
   luggage?: string;
   flightNumber?: string;
   airportTransferType?: string;
+  note?: string;
   estimatedFare?: number | null;
   fareBreakdown?: string;
   distanceKm?: number;
@@ -360,6 +395,10 @@ export function createGroupDispatchOrderFlexMessage(params: {
   const hasDetailedDropoff = isDetailedDropoffAddress(params.dropoffAddress);
   const fixedRouteText = params.fixedRoute?.trim() || '';
   const isAirport = params.serviceType === 'airport';
+  const compactTime = formatCompactScheduledTime(params.scheduledTimeText);
+  const pickupParts = splitLocationForFlex(params.pickupAddress);
+  const dropoffParts = splitLocationForFlex(params.dropoffAddress);
+
   const copyText = buildDispatchCopyText({
     pickupAddress: params.pickupAddress,
     dropoffAddress: params.dropoffAddress,
@@ -368,27 +407,70 @@ export function createGroupDispatchOrderFlexMessage(params: {
     flightNumber: params.flightNumber || null,
   });
 
+  // 上車地點（主地標粗體 + 副地址細體；純地址或區域名稱則直接粗體）
+  const pickupTextComponents: messagingApi.FlexComponent[] = [
+    {
+      type: 'text',
+      text: pickupParts.primary || params.pickupAddress,
+      color: '#0f172a',
+      weight: 'bold',
+      size: 'md',
+      wrap: true,
+    },
+  ];
+  if (pickupParts.detail) {
+    pickupTextComponents.push({
+      type: 'text',
+      text: pickupParts.detail,
+      color: '#64748b',
+      weight: 'regular',
+      size: 'xs',
+      wrap: true,
+      margin: 'xs',
+    });
+  }
+
+  // 下車地點（主地標粗體 + 副地址細體；純地址或區域名稱則直接粗體）
+  const dropoffTextComponents: messagingApi.FlexComponent[] = [
+    {
+      type: 'text',
+      text: isDropoffSpecified ? dropoffParts.primary : '乘客上車後說明',
+      color: isDropoffSpecified ? '#0f172a' : '#64748b',
+      weight: isDropoffSpecified ? 'bold' : 'regular',
+      size: isDropoffSpecified ? 'md' : 'sm',
+      wrap: true,
+    },
+  ];
+  if (isDropoffSpecified && dropoffParts.detail) {
+    dropoffTextComponents.push({
+      type: 'text',
+      text: dropoffParts.detail,
+      color: '#64748b',
+      weight: 'regular',
+      size: 'xs',
+      wrap: true,
+      margin: 'xs',
+    });
+  }
+
   const bodyContents: messagingApi.FlexComponent[] = [
     {
       type: 'box',
       layout: 'horizontal',
       spacing: 'sm',
+      alignItems: 'flex-start',
       contents: [
         {
           type: 'text',
-          text: '🟢 上車地點：',
-          color: '#64748b',
+          text: '🟢',
           size: 'sm',
-          flex: 3,
+          flex: 0,
         },
         {
-          type: 'text',
-          text: params.pickupAddress,
-          color: '#0f172a',
-          weight: 'bold',
-          size: 'sm',
-          wrap: true,
-          flex: 7,
+          type: 'box',
+          layout: 'vertical',
+          flex: 1,
+          contents: pickupTextComponents,
         },
       ],
     },
@@ -396,22 +478,19 @@ export function createGroupDispatchOrderFlexMessage(params: {
       type: 'box',
       layout: 'horizontal',
       spacing: 'sm',
+      alignItems: 'flex-start',
       contents: [
         {
           type: 'text',
-          text: '🔴 下車地點：',
-          color: '#64748b',
+          text: '🔴',
           size: 'sm',
-          flex: 3,
+          flex: 0,
         },
         {
-          type: 'text',
-          text: isDropoffSpecified ? params.dropoffAddress! : '乘客上車後說明',
-          color: isDropoffSpecified ? '#0f172a' : '#64748b',
-          weight: isDropoffSpecified ? 'bold' : 'regular',
-          size: 'sm',
-          wrap: true,
-          flex: 7,
+          type: 'box',
+          layout: 'vertical',
+          flex: 1,
+          contents: dropoffTextComponents,
         },
       ],
     },
@@ -419,22 +498,26 @@ export function createGroupDispatchOrderFlexMessage(params: {
       type: 'box',
       layout: 'horizontal',
       spacing: 'sm',
+      alignItems: 'center',
       contents: [
         {
           type: 'text',
           text: '👥 人數：',
           color: '#64748b',
           size: 'sm',
-          flex: 3,
+          flex: 0,
         },
         {
           type: 'text',
-          text: `${params.passengerCount || 1} 人`,
+          text:
+            params.distanceKm && Number(params.distanceKm) > 0
+              ? `${params.passengerCount || 1} 人 · 全程約 ${Math.round(Number(params.distanceKm))} 公里`
+              : `${params.passengerCount || 1} 人`,
           color: '#0284c7',
           weight: 'bold',
           size: 'sm',
           wrap: true,
-          flex: 7,
+          flex: 1,
         },
       ],
     },
@@ -451,7 +534,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
           text: '🛣️ 指定路線：',
           color: '#64748b',
           size: 'sm',
-          flex: 3,
+          flex: 0,
         },
         {
           type: 'text',
@@ -460,33 +543,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
           weight: 'bold',
           size: 'sm',
           wrap: true,
-          flex: 7,
-        },
-      ],
-    });
-  }
-
-  if (params.scheduledTimeText) {
-    bodyContents.push({
-      type: 'box',
-      layout: 'horizontal',
-      spacing: 'sm',
-      contents: [
-        {
-          type: 'text',
-          text: '⏰ 乘車時間：',
-          color: '#64748b',
-          size: 'sm',
-          flex: 3,
-        },
-        {
-          type: 'text',
-          text: params.scheduledTimeText,
-          color: '#0284c7',
-          weight: 'bold',
-          size: 'sm',
-          wrap: true,
-          flex: 7,
+          flex: 1,
         },
       ],
     });
@@ -503,7 +560,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
           text: '✈️ 航班編號：',
           color: '#64748b',
           size: 'sm',
-          flex: 3,
+          flex: 0,
         },
         {
           type: 'text',
@@ -512,7 +569,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
           weight: 'bold',
           size: 'sm',
           wrap: true,
-          flex: 7,
+          flex: 1,
         },
       ],
     });
@@ -529,7 +586,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
           text: '🧳 行李件數：',
           color: '#64748b',
           size: 'sm',
-          flex: 3,
+          flex: 0,
         },
         {
           type: 'text',
@@ -538,7 +595,39 @@ export function createGroupDispatchOrderFlexMessage(params: {
           weight: 'bold',
           size: 'sm',
           wrap: true,
-          flex: 7,
+          flex: 1,
+        },
+      ],
+    });
+  }
+
+  if (params.note && params.note.trim()) {
+    bodyContents.push({
+      type: 'box',
+      layout: 'horizontal',
+      spacing: 'xs',
+      backgroundColor: '#fffbeb',
+      cornerRadius: 'md',
+      paddingAll: '10px',
+      borderColor: '#fde68a',
+      borderWidth: '1px',
+      contents: [
+        {
+          type: 'text',
+          text: '備註：',
+          color: '#d97706',
+          weight: 'bold',
+          size: 'xs',
+          flex: 0,
+        },
+        {
+          type: 'text',
+          text: params.note.trim(),
+          color: '#92400e',
+          weight: 'bold',
+          size: 'xs',
+          wrap: true,
+          flex: 1,
         },
       ],
     });
@@ -574,7 +663,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
             color: '#b45309',
             size: 'sm',
             weight: 'bold',
-            flex: 3,
+            flex: 0,
           },
           {
             type: 'text',
@@ -583,7 +672,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
             weight: 'bold',
             size: 'sm',
             wrap: true,
-            flex: 7,
+            flex: 1,
           },
         ],
       }
@@ -621,6 +710,31 @@ export function createGroupDispatchOrderFlexMessage(params: {
     }
   );
 
+  const headerCategoryText = isAirport
+    ? `✈️ 機場預約單${params.airportTransferType ? ` (${params.airportTransferType})` : ''}`
+    : params.isReservation
+      ? '📅 預約單'
+      : '⚡ 即時單';
+
+  const headerSpans: messagingApi.FlexSpan[] = [
+    {
+      type: 'span',
+      text: headerCategoryText,
+      color: isAirport ? '#fbbf24' : params.isReservation ? '#6ee7b7' : '#38bdf8',
+      weight: 'bold',
+      size: 'sm',
+    },
+  ];
+  if (compactTime) {
+    headerSpans.push({
+      type: 'span',
+      text: `  🕒 ${compactTime}`,
+      color: '#ffffff',
+      weight: 'bold',
+      size: 'sm',
+    });
+  }
+
   const container: messagingApi.FlexBubble = {
     type: 'bubble',
     size: 'mega',
@@ -635,17 +749,13 @@ export function createGroupDispatchOrderFlexMessage(params: {
           layout: 'horizontal',
           justifyContent: 'space-between',
           alignItems: 'center',
+          spacing: 'sm',
           contents: [
             {
               type: 'text',
-              text: isAirport
-                ? `✈️ 機場預約單${params.airportTransferType ? ` (${params.airportTransferType})` : ''}`
-                : params.isReservation
-                  ? '📅 預約單'
-                  : '⚡ 新派單廣播 (市區搭乘)',
-              color: isAirport ? '#fbbf24' : params.isReservation ? '#6ee7b7' : '#38bdf8',
-              weight: 'bold',
-              size: 'sm',
+              wrap: true,
+              flex: 1,
+              contents: headerSpans,
             },
             {
               type: 'text',
@@ -653,6 +763,8 @@ export function createGroupDispatchOrderFlexMessage(params: {
               color: '#facc15',
               size: 'xs',
               weight: 'bold',
+              flex: 0,
+              align: 'end',
             },
           ],
         },
@@ -685,9 +797,11 @@ export function createGroupDispatchOrderFlexMessage(params: {
 
   return {
     type: 'flex',
-    altText: params.isReservation
-      ? `📅 預約單：${params.pickupAddress}`
-      : `⚡ 新派單需求：${params.pickupAddress}`,
+    altText: isAirport
+      ? `✈️ 機場預約單${compactTime ? ` (${compactTime})` : ''}：${pickupParts.primary}`
+      : params.isReservation
+        ? `📅 預約單${compactTime ? ` (${compactTime})` : ''}：${pickupParts.primary}`
+        : `⚡ 即時單：${pickupParts.primary}`,
     contents: container,
   };
 }
