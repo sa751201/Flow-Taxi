@@ -95,10 +95,10 @@ document.getElementById('btn-calculate')?.addEventListener('click', async () => 
     document.getElementById('preview-km').textContent = distanceKm.toFixed(1);
     const badge = document.getElementById('short-trip-badge');
     if (isShortTrip) {
-      badge.className = 'inline-block px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800';
+      badge.className = 'inline-block px-3 py-1 rounded-full text-xs font-bold bg-[#C7FF2E]/15 border border-[#C7FF2E]/40 text-[#C7FF2E]';
       badge.textContent = `✅ 行駛 ${distanceKm.toFixed(1)} km，符合 5 公里短程單！已記錄獎勵累積！`;
     } else {
-      badge.className = 'inline-block px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800';
+      badge.className = 'inline-block px-3 py-1 rounded-full text-xs font-bold bg-amber-500/15 border border-amber-400/35 text-amber-300';
       badge.textContent = `ℹ️ 行駛 ${distanceKm.toFixed(1)} km，已記錄目的地。`;
     }
     document.getElementById('distance-preview-card').classList.remove('hidden');

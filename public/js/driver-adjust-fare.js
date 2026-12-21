@@ -129,13 +129,13 @@ async function initAdjustFareLiff() {
         dropoffConfirmInputEl.value = rawDropoff;
         if (dropoffPrefillHintEl) {
           dropoffPrefillHintEl.textContent = '已帶入乘客填寫地點（可修改確認）';
-          dropoffPrefillHintEl.className = 'text-[11px] font-semibold text-emerald-700';
+          dropoffPrefillHintEl.className = 'text-[11px] font-bold text-[#C7FF2E] shrink-0';
         }
       } else {
         dropoffConfirmInputEl.value = '';
         if (dropoffPrefillHintEl) {
           dropoffPrefillHintEl.textContent = '乘客未填，請司機補上實際下車地點';
-          dropoffPrefillHintEl.className = 'text-[11px] font-bold text-amber-700';
+          dropoffPrefillHintEl.className = 'text-[11px] font-bold text-amber-300 shrink-0';
         }
       }
 
@@ -169,7 +169,7 @@ async function initAdjustFareLiff() {
       }
       if (hintEl) {
         hintEl.textContent = '⚠️ 無詳細下車地址，金額為必填';
-        hintEl.className = 'text-[11px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200';
+        hintEl.className = 'text-[11px] font-bold text-amber-300 bg-amber-500/15 px-2 py-0.5 rounded-lg border border-amber-400/35';
       }
       if (headerTitleEl) {
         headerTitleEl.textContent = '填寫訂單金額並回報';
@@ -201,7 +201,7 @@ async function initAdjustFareLiff() {
       if (!dropoffAddress) {
         if (calcStatusEl) {
           calcStatusEl.textContent = '⚠️ 請先輸入下車地點，再點選結算金額！';
-          calcStatusEl.className = 'text-xs font-bold text-rose-700 bg-rose-50 p-2.5 rounded-xl border border-rose-200 mt-1';
+          calcStatusEl.className = 'text-xs font-bold text-rose-300 bg-rose-500/15 p-2.5 rounded-xl border border-rose-400/35 mt-1';
           calcStatusEl.classList.remove('hidden');
         }
         dropoffConfirmInputEl?.focus();
@@ -238,30 +238,30 @@ async function initAdjustFareLiff() {
         const hintEl = document.getElementById('original-fare-hint');
         if (hintEl) {
           hintEl.textContent = `試算金額：$${data.estimatedFare} (${data.distanceKm}km)`;
-          hintEl.className = 'text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200';
+          hintEl.className = 'text-[11px] font-bold text-[#C7FF2E] bg-[#C7FF2E]/12 px-2 py-0.5 rounded-lg border border-[#C7FF2E]/35';
         }
 
         if (calcStatusEl) {
           calcStatusEl.classList.remove('hidden');
           if (data.isShortTrip) {
-            calcStatusEl.className = 'text-xs font-bold text-amber-800 bg-amber-50 p-2.5 rounded-xl border border-amber-200 mt-1 space-y-0.5';
+            calcStatusEl.className = 'text-xs font-bold text-amber-200 bg-amber-500/15 p-3 rounded-xl border border-amber-400/35 mt-1 space-y-0.5';
             calcStatusEl.innerHTML = `
-              <div class="flex items-center gap-1.5">
+              <div class="flex items-center gap-1.5 text-amber-300">
                 <span>⚡</span>
                 <span>已自動結算：全程約 <strong>${data.distanceKm} 公里</strong>（小於 5 公里短程單）</span>
               </div>
-              <div class="text-[11px] text-amber-700">
+              <div class="text-[11px] text-amber-200/85">
                 系統試算車資為 <strong>$${data.estimatedFare}</strong> 元（${data.fareBreakdown || ''}），亦允許於下方手動修改金額。
               </div>
             `;
           } else {
-            calcStatusEl.className = 'text-xs font-bold text-emerald-800 bg-emerald-50 p-2.5 rounded-xl border border-emerald-200 mt-1 space-y-0.5';
+            calcStatusEl.className = 'text-xs font-bold text-[#E4E4E7] bg-[#C7FF2E]/12 p-3 rounded-xl border border-[#C7FF2E]/35 mt-1 space-y-0.5';
             calcStatusEl.innerHTML = `
-              <div class="flex items-center gap-1.5">
+              <div class="flex items-center gap-1.5 text-[#C7FF2E]">
                 <span>✅</span>
                 <span>已自動結算：全程約 <strong>${data.distanceKm} 公里</strong></span>
               </div>
-              <div class="text-[11px] text-emerald-700">
+              <div class="text-[11px] text-[#D4D4D8]">
                 系統試算車資為 <strong>$${data.estimatedFare}</strong> 元（${data.fareBreakdown || ''}），亦允許於下方手動修改金額。
               </div>
             `;
@@ -270,7 +270,7 @@ async function initAdjustFareLiff() {
       } catch (err) {
         if (calcStatusEl) {
           calcStatusEl.textContent = `❌ 試算失敗: ${err.message}`;
-          calcStatusEl.className = 'text-xs font-bold text-rose-700 bg-rose-50 p-2.5 rounded-xl border border-rose-200 mt-1';
+          calcStatusEl.className = 'text-xs font-bold text-rose-300 bg-rose-500/15 p-2.5 rounded-xl border border-rose-400/35 mt-1';
           calcStatusEl.classList.remove('hidden');
         }
       } finally {

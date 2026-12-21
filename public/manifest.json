@@ -1,12 +1,12 @@
 {
-  "name": "Flow Taxi 司機調度中心",
-  "short_name": "司機端",
-  "description": "Flow Taxi 專業司機接單與全螢幕地圖調度工作台",
+  "name": "福露車隊派單系統",
+  "short_name": "福露司機端",
+  "description": "福露車隊專業司機接單與全螢幕地圖調度工作台",
   "start_url": "/driver/app",
   "scope": "/driver/",
   "display": "standalone",
-  "background_color": "#090d16",
-  "theme_color": "#0f172a",
+  "background_color": "#0F0F0F",
+  "theme_color": "#0F0F0F",
   "orientation": "portrait",
   "categories": ["transportation", "business", "utilities"],
   "icons": [

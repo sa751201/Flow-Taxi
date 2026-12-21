@@ -172,7 +172,7 @@ document.getElementById('submit-btn')?.addEventListener('click', async () => {
     submitBtn.classList.add('opacity-60', 'cursor-not-allowed');
     if (btnLabel) {
       btnLabel.innerHTML = `
-        <svg class="animate-spin -ml-1 mr-2 h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
+        <svg class="animate-spin -ml-1 mr-2 h-4 w-4 text-[#0F0F0F]" fill="none" viewBox="0 0 24 24">
           <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
           <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
         </svg>
@@ -182,7 +182,7 @@ document.getElementById('submit-btn')?.addEventListener('click', async () => {
   }
 
   const statusBox = document.getElementById('status-box');
-  statusBox.className = 'mt-4 p-3.5 rounded-xl text-xs font-medium text-center bg-amber-50 text-amber-800 border border-amber-200';
+  statusBox.className = 'mt-4 p-3.5 rounded-xl text-xs font-bold text-center bg-amber-500/15 text-amber-300 border border-amber-400/35';
   statusBox.textContent = '資料儲存中，請稍候...';
   statusBox.classList.remove('hidden');
 
@@ -239,7 +239,7 @@ document.getElementById('submit-btn')?.addEventListener('click', async () => {
       }
     }
 
-    statusBox.className = 'mt-4 p-3.5 rounded-xl text-xs font-medium text-center bg-red-50 text-red-600 border border-red-200';
+    statusBox.className = 'mt-4 p-3.5 rounded-xl text-xs font-bold text-center bg-rose-500/15 text-rose-300 border border-rose-400/35';
     statusBox.innerHTML = `<strong>❌ 登記失敗</strong><br><span class="text-[11px] opacity-90">${err.message}</span>`;
   }
 });

@@ -824,10 +824,10 @@
       const marker = L.marker([lat, lng], { icon: orderIcon, zIndexOffset: 500 }).addTo(radarMap);
       marker.bindPopup(`
         <div class="text-xs space-y-1.5 p-1 min-w-[180px]">
-          <p class="font-black text-slate-900 text-sm leading-snug">${escapeHtml(ord.pickup_address || '上車點')}</p>
-          ${ord.dropoff_address ? `<p class="text-[11px] text-slate-600 leading-snug">➔ ${escapeHtml(ord.dropoff_address)}</p>` : '<p class="text-[11px] text-slate-400">➔ 下車未填（上車後告知）</p>'}
-          <p class="text-[11px] font-bold text-emerald-700">${distText}${fareLabel ? ` · ${fareLabel}` : ''}</p>
-          <a href="/driver/bid?orderId=${encodeURIComponent(ord.id)}&source=web" class="inline-block mt-1 px-3 py-2 bg-[#0F0F0F] text-[#C7FF2E] rounded-xl font-black text-center w-full shadow-md">⚡ 立即前往搶單</a>
+          <p class="font-black text-[#F3F4F6] text-sm leading-snug">${escapeHtml(ord.pickup_address || '上車點')}</p>
+          ${ord.dropoff_address ? `<p class="text-[11px] text-[#A1A1AA] leading-snug">➔ ${escapeHtml(ord.dropoff_address)}</p>` : '<p class="text-[11px] text-[#71717A]">➔ 下車未填（上車後告知）</p>'}
+          <p class="text-[11px] font-bold text-[#C7FF2E]">${distText}${fareLabel ? ` · ${fareLabel}` : ''}</p>
+          <a href="/driver/bid?orderId=${encodeURIComponent(ord.id)}&source=web" class="inline-block mt-1 px-3 py-2 bg-[#C7FF2E] text-[#0F0F0F] rounded-xl font-black text-center w-full shadow-md">⚡ 立即前往搶單</a>
         </div>
       `, { offset: [0, -54] });
 
@@ -1013,7 +1013,7 @@
       iconAnchor: [16, 16],
     });
     const dMarker = L.marker([driverLat, driverLng], { icon: driverIcon }).addTo(trackingMap);
-    dMarker.bindPopup('<div class="text-xs font-bold text-slate-800 p-1">🚖 您的車輛位置</div>');
+    dMarker.bindPopup('<div class="text-xs font-bold text-[#F3F4F6] p-1">🚖 您的車輛位置</div>');
     trackingMarkers.push(dMarker);
 
     // 2. 目標地點 Marker (客上前：上車地點 / 客上後：下車目的地)
@@ -1042,8 +1042,8 @@
     const tMarker = L.marker([targetLat, targetLng], { icon: targetIcon }).addTo(trackingMap);
     tMarker.bindPopup(`
       <div class="text-xs space-y-1 p-1">
-        <p class="font-extrabold text-slate-900">${isPickedUp ? '🏁 目的地（下車地點）' : '🟢 上車地點'}</p>
-        <p class="text-[11px] text-slate-600">${escapeHtml(targetAddress)}</p>
+        <p class="font-extrabold text-[#F3F4F6]">${isPickedUp ? '🏁 目的地（下車地點）' : '上車地點'}</p>
+        <p class="text-[11px] text-[#A1A1AA]">${escapeHtml(targetAddress)}</p>
       </div>
     `);
     trackingMarkers.push(tMarker);
@@ -1692,35 +1692,35 @@
         const mapUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(ord.pickup_address)}&travelmode=driving&openExternalBrowser=1`;
 
         return `
-          <div class="rounded-2xl bg-white p-4 shadow-sm border border-blue-200/80 space-y-3 relative overflow-hidden">
+          <div class="rounded-2xl bg-[#16161A] p-4 shadow-md border border-sky-400/35 space-y-3 relative overflow-hidden">
             <div class="flex items-center justify-between">
-              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-black border border-blue-200">
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-500/15 text-sky-300 text-xs font-black border border-sky-400/35">
                 <span>📅</span> ${timeText}
               </span>
-              <span class="text-xs text-slate-400 font-mono font-bold">#${ord.id.slice(-4)}</span>
+              <span class="text-xs text-[#71717A] font-mono font-bold">#${ord.id.slice(-4)}</span>
             </div>
 
-            <div class="space-y-1.5 text-xs">
+            <div class="space-y-2 text-xs">
               <div class="flex items-start gap-2">
-                <span class="text-emerald-600 font-bold shrink-0">🟢 上車</span>
-                <p class="font-bold text-slate-900 leading-snug">${ord.pickup_address}</p>
+                <span class="driver-badge-pickup !w-6 !h-6 !text-[11px]">上</span>
+                <p class="font-bold text-[#F3F4F6] leading-snug text-sm">${ord.pickup_address}</p>
               </div>
               <div class="flex items-start gap-2">
-                <span class="text-rose-500 font-bold shrink-0">🔴 下車</span>
-                <p class="font-medium text-slate-600 leading-snug">${ord.dropoff_address || '乘客上車後說明'}</p>
+                <span class="driver-badge-dropoff !w-6 !h-6 !text-[11px]">下</span>
+                <p class="font-medium text-[#A1A1AA] leading-snug text-sm">${ord.dropoff_address || '乘客上車後說明'}</p>
               </div>
             </div>
 
-            <div class="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
-              <span class="text-slate-500">乘客 ${ord.passenger_count || 1} 人</span>
-              <span class="font-black text-amber-600">${fareText}</span>
+            <div class="pt-2 border-t border-[#2A2A32] flex items-center justify-between text-xs">
+              <span class="text-[#A1A1AA]">乘客 ${ord.passenger_count || 1} 人</span>
+              <span class="font-black text-[#C7FF2E] text-sm">${fareText}</span>
             </div>
 
             <div class="pt-1 flex items-center gap-2">
-              <a href="${mapUrl}" target="_blank" class="flex-1 py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold text-center transition flex items-center justify-center gap-1">
+              <a href="${mapUrl}" target="_blank" class="flex-1 py-2.5 px-3 rounded-xl bg-[#1E1E24] hover:bg-[#26262F] border border-[#2E2E38] text-[#F3F4F6] text-xs font-bold text-center transition flex items-center justify-center gap-1">
                 <span>🗺️</span> 路線預覽
               </a>
-              <span class="text-[11px] text-amber-700 font-medium px-2 py-1 bg-amber-50 rounded-lg">
+              <span class="text-[11px] text-amber-300 font-semibold px-2.5 py-1.5 bg-amber-500/12 border border-amber-400/30 rounded-lg">
                 ⏰ 出發前 1 小時提醒出車
               </span>
             </div>
@@ -1972,7 +1972,7 @@
 
     if (step2Title) {
       step2Title.textContent = isPickedUp ? '🏁 前往下車地點（導航進行中）' : '前往下車地點';
-      step2Title.className = isPickedUp ? 'text-xs font-black text-amber-600' : 'text-xs font-bold text-slate-500';
+      step2Title.className = isPickedUp ? 'text-xs font-black text-amber-300' : 'text-xs font-bold text-[#A1A1AA]';
     }
     if (step2Subtext) {
       if (isPickedUp) {
@@ -1987,7 +1987,7 @@
     const dropoffBox = document.getElementById('trip-step2-box');
     if (dropoffBox) {
       if (isPickedUp && isMissing) {
-        dropoffBox.classList.add('cursor-pointer', 'bg-amber-50/80', 'p-2', 'rounded-xl', 'border', 'border-amber-200');
+        dropoffBox.classList.add('cursor-pointer', 'bg-amber-500/12', 'p-2.5', 'rounded-xl', 'border', 'border-amber-400/35');
         dropoffBox.onclick = () => {
           openDropoffInputModal((newDropoff) => {
             order.dropoff_address = newDropoff;
@@ -1996,7 +1996,7 @@
           });
         };
       } else {
-        dropoffBox.classList.remove('cursor-pointer', 'bg-amber-50/80', 'p-2', 'rounded-xl', 'border', 'border-amber-200');
+        dropoffBox.classList.remove('cursor-pointer', 'bg-amber-500/12', 'p-2.5', 'rounded-xl', 'border', 'border-amber-400/35');
       }
     }
 
@@ -2046,20 +2046,20 @@
       if (knobEl) knobEl.style.left = '25%';
       if (actionIcon) actionIcon.textContent = '🔔';
       if (actionText) actionText.textContent = '我已抵達上車地點（到點通知）';
-      if (startLabel) startLabel.className = 'text-emerald-600 font-extrabold';
-      if (midLabel) midLabel.className = 'text-slate-400 font-bold';
-      if (endLabel) endLabel.className = 'text-slate-400 font-bold';
-      mainActionBtn.className = 'w-full py-3.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm shadow-lg shadow-emerald-600/30 active:scale-98 transition flex items-center justify-center gap-2';
+      if (startLabel) startLabel.className = 'text-[#C7FF2E] font-extrabold';
+      if (midLabel) midLabel.className = 'text-[#71717A] font-bold';
+      if (endLabel) endLabel.className = 'text-[#71717A] font-bold';
+      mainActionBtn.className = 'w-full py-3.5 px-4 rounded-2xl bg-[#C7FF2E] hover:bg-[#B8F020] text-[#0F0F0F] font-black text-sm shadow-lg shadow-[#C7FF2E]/25 active:scale-98 transition flex items-center justify-center gap-2';
       if (noShowTripBtn) noShowTripBtn.classList.add('hidden');
     } else if (tripStage === 'arrived') {
       if (fillEl) fillEl.style.width = '60%';
       if (knobEl) knobEl.style.left = '60%';
       if (actionIcon) actionIcon.textContent = '🚕';
       if (actionText) actionText.textContent = '乘客已上車（出發前往目的地）';
-      if (startLabel) startLabel.className = 'text-slate-400 font-bold';
-      if (midLabel) midLabel.className = 'text-amber-600 font-extrabold';
-      if (endLabel) endLabel.className = 'text-slate-400 font-bold';
-      mainActionBtn.className = 'w-full py-3.5 px-4 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-sm shadow-lg shadow-amber-500/30 active:scale-98 transition flex items-center justify-center gap-2';
+      if (startLabel) startLabel.className = 'text-[#71717A] font-bold';
+      if (midLabel) midLabel.className = 'text-amber-300 font-extrabold';
+      if (endLabel) endLabel.className = 'text-[#71717A] font-bold';
+      mainActionBtn.className = 'w-full py-3.5 px-4 rounded-2xl bg-amber-400 hover:bg-amber-300 text-[#0F0F0F] font-black text-sm shadow-lg shadow-amber-400/25 active:scale-98 transition flex items-center justify-center gap-2';
       if (noShowTripBtn) {
         noShowTripBtn.classList.remove('hidden');
         noShowTripBtn.onclick = () => performNoShowAction();
@@ -2069,10 +2069,10 @@
       if (knobEl) knobEl.style.left = '90%';
       if (actionIcon) actionIcon.textContent = '🏁';
       if (actionText) actionText.textContent = '到達目的地（完成結單）';
-      if (startLabel) startLabel.className = 'text-slate-400 font-bold';
-      if (midLabel) midLabel.className = 'text-slate-400 font-bold';
-      if (endLabel) endLabel.className = 'text-slate-900 font-extrabold';
-      mainActionBtn.className = 'w-full py-3.5 px-4 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-sm shadow-lg shadow-slate-900/30 active:scale-98 transition flex items-center justify-center gap-2';
+      if (startLabel) startLabel.className = 'text-[#71717A] font-bold';
+      if (midLabel) midLabel.className = 'text-[#71717A] font-bold';
+      if (endLabel) endLabel.className = 'text-[#C7FF2E] font-extrabold';
+      mainActionBtn.className = 'w-full py-3.5 px-4 rounded-2xl bg-[#C7FF2E] hover:bg-[#B8F020] text-[#0F0F0F] font-black text-sm shadow-lg shadow-[#C7FF2E]/25 active:scale-98 transition flex items-center justify-center gap-2';
       if (noShowTripBtn) noShowTripBtn.classList.add('hidden');
     }
   }
@@ -2203,15 +2203,9 @@
     const navHistory = document.getElementById('nav-btn-history');
     const navProfile = document.getElementById('nav-btn-profile');
 
-    const isLightMode = (activeView === 'profile');
-
-    // 依據頁面背景動態切換 Dock 樣式 (個人頁 100% 參照白底設計圖，其他頁維持深曜石黑)
+    // 全站固定柔和深色護眼 Dock 樣式（含個人中心頁）
     if (dock) {
-      if (isLightMode) {
-        dock.className = 'fixed bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center justify-center gap-3 sm:gap-4 p-2 rounded-full bg-white/90 backdrop-blur-xl border border-neutral-200/80 shadow-2xl transition-all duration-300';
-      } else {
-        dock.className = 'fixed bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center justify-center gap-3 sm:gap-4 p-2 rounded-full bg-[#141418]/90 backdrop-blur-xl border border-[#2B2B32] shadow-2xl transition-all duration-300';
-      }
+      dock.className = 'fixed bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center justify-center gap-3 sm:gap-4 p-2 rounded-full bg-[#141418]/95 backdrop-blur-xl border border-[#2B2B32] shadow-2xl transition-all duration-300';
     }
 
     const tabConfig = [
@@ -2226,15 +2220,11 @@
       const isActive = (id === activeView);
 
       if (isActive) {
-        // 選取中狀態：放大電光綠色大圓鈕 + 黑色 Icon (完全符合設計圖)
+        // 選取中狀態：放大電光綠色大圓鈕 + 黑色 Icon
         btn.className = 'dock-tab-btn relative w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center bg-[#C7FF2E] text-black shadow-lg shadow-[#C7FF2E]/35 ring-4 ring-[#C7FF2E]/25 scale-105 transition-all duration-200 cursor-pointer active:scale-90';
       } else {
-        // 未選取狀態：大圓鈕，個人頁淺灰/其他頁暗灰
-        if (isLightMode) {
-          btn.className = 'dock-tab-btn relative w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center bg-[#F0F0F3] text-neutral-800 hover:bg-[#E4E5E9] active:scale-90 transition-all duration-200 cursor-pointer';
-        } else {
-          btn.className = 'dock-tab-btn relative w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center bg-[#1E1E24] text-neutral-300 hover:text-white border border-[#2D2D36] active:scale-90 transition-all duration-200 cursor-pointer';
-        }
+        // 未選取狀態：統一深炭圓鈕
+        btn.className = 'dock-tab-btn relative w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center bg-[#1E1E24] text-neutral-300 hover:text-white border border-[#2D2D36] active:scale-90 transition-all duration-200 cursor-pointer';
       }
     });
   }
@@ -2412,20 +2402,20 @@
           const routeLabel = c.fixed_route ? `🛣️ 指定路線：${escapeHtml(c.fixed_route)}` : '🛣️ 指定路線：依導航最佳路線';
           const lineIdLabel = c.customer_id ? `<span class="font-mono text-[10px] text-slate-400">(${escapeHtml(c.customer_id)})</span>` : '';
           return `
-            <div class="p-3 bg-white rounded-xl border border-slate-200 shadow-2xs space-y-1.5">
+            <div class="p-3.5 bg-[#16161A] rounded-2xl border border-[#2A2A32] shadow-sm space-y-2">
               <div class="flex items-center justify-between">
-                <div class="font-extrabold text-slate-900 flex items-center gap-1">
+                <div class="font-extrabold text-[#F3F4F6] flex items-center gap-1">
                   <span>👤 ${escapeHtml(c.customer_name)}</span>
                   ${lineIdLabel}
                 </div>
-                <span class="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800 font-black text-xs">$${c.fixed_fare}</span>
+                <span class="px-2.5 py-0.5 rounded-lg bg-[#C7FF2E]/15 border border-[#C7FF2E]/35 text-[#C7FF2E] font-black text-xs">$${c.fixed_fare}</span>
               </div>
-              <p class="text-xs font-bold text-slate-800">🟢 上車：${escapeHtml(c.pickup_address)}</p>
-              <p class="text-xs font-bold text-slate-800">🔴 下車：${escapeHtml(c.dropoff_address)}</p>
-              <p class="text-[11px] font-bold text-indigo-700">${routeLabel}</p>
-              <div class="flex justify-end gap-2 pt-1.5 border-t border-slate-100">
-                <button type="button" data-edit-reg="${escapeHtml(c.id)}" class="btn-edit-reg-item px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px]">✏️ 編輯</button>
-                <button type="button" data-del-reg="${escapeHtml(c.id)}" class="btn-del-reg-item px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold text-[11px]">🗑️ 刪除</button>
+              <p class="text-xs font-bold text-[#E4E4E7]">上車：${escapeHtml(c.pickup_address)}</p>
+              <p class="text-xs font-bold text-[#A1A1AA]">下車：${escapeHtml(c.dropoff_address)}</p>
+              <p class="text-[11px] font-bold text-indigo-300">${routeLabel}</p>
+              <div class="flex justify-end gap-2 pt-2 border-t border-[#24242C]">
+                <button type="button" data-edit-reg="${escapeHtml(c.id)}" class="btn-edit-reg-item px-2.5 py-1 rounded-lg bg-[#24242C] hover:bg-[#2E2E38] text-[#E4E4E7] font-bold text-[11px]">✏️ 編輯</button>
+                <button type="button" data-del-reg="${escapeHtml(c.id)}" class="btn-del-reg-item px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-rose-300 font-bold text-[11px]">🗑️ 刪除</button>
               </div>
             </div>
           `;
@@ -2987,8 +2977,8 @@
     const tabRegCustomersContent = document.getElementById('tab-content-regular-customers');
 
     function setActiveDrawerTab(tab) {
-      const inactiveCls = 'flex-1 py-3 border-b-2 border-transparent hover:text-slate-900';
-      const activeCls = 'flex-1 py-3 border-b-2 border-emerald-600 text-emerald-600 font-extrabold';
+      const inactiveCls = 'flex-1 py-3 border-b-2 border-transparent text-[#A1A1AA] hover:text-[#F3F4F6]';
+      const activeCls = 'flex-1 py-3 border-b-2 border-[#C7FF2E] text-[#C7FF2E] font-extrabold';
       if (tabProfileBtn) tabProfileBtn.className = tab === 'profile' ? activeCls : inactiveCls;
       if (tabHistoryBtn) tabHistoryBtn.className = tab === 'history' ? activeCls : inactiveCls;
       if (tabRegCustomersBtn) tabRegCustomersBtn.className = tab === 'regular' ? activeCls : inactiveCls;

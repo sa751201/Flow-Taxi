@@ -1,15 +1,15 @@
 <!DOCTYPE html>
-<html lang="zh-TW" class="light">
+<html lang="zh-TW" class="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>Flow Taxi 司機調度中心</title>
+  <title>福露車隊派單系統 — 司機調度中心</title>
   <!-- PWA & Mobile Web App Meta (支援存成桌面 App) -->
   <link rel="manifest" href="/manifest.json">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="司機端">
-  <meta name="theme-color" content="#0f172a">
+  <meta name="theme-color" content="#0F0F0F">
   <meta name="mobile-web-app-capable" content="yes">
   <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='128' fill='%230f172a'/%3E%3Ccircle cx='256' cy='256' r='180' fill='%2310b981' fill-opacity='0.15'/%3E%3Cpath d='M392 312c0 22-18 40-40 40h-16c-4 0-8-4-8-8v-24H184v24c0 4-4 8-8 8h-16c-22 0-40-18-40-40v-120c0-18 10-34 26-42l42-21c10-5 21-8 32-8h72c11 0 22 3 32 8l42 21c16 8 26 24 26 42v120z' fill='%23f59e0b'/%3E%3Crect x='160' y='200' width='192' height='56' rx='12' fill='%231e293b'/%3E%3Ccircle cx='176' cy='296' r='18' fill='%23ffffff'/%3E%3Ccircle cx='336' cy='296' r='18' fill='%23ffffff'/%3E%3C/svg%3E">
 
@@ -24,7 +24,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
   <!-- Leaflet.GoogleMutant 插件 (支援自訂 Google Style Array，API Key 由後端 /api/config 動態載入) -->
   <script src="https://unpkg.com/leaflet.gridlayer.googlemutant@0.14.0/dist/Leaflet.GoogleMutant.js"></script>
-  <!-- Transitions.dev Custom Tokens -->
+  <!-- Unified Dark Eye-Care Theme & Transitions.dev Custom Tokens -->
+  <link rel="stylesheet" href="/css/driver-dark.css">
   <link rel="stylesheet" href="/css/transitions.css">
 
   <style>
@@ -492,8 +493,8 @@
         <div id="radar-map-canvas"></div>
 
         <!-- Floating Quick GPS Control Button on Map -->
-        <button id="btn-recenter-map" type="button" class="map-floating-ctrl absolute top-4 right-4 w-11 h-11 rounded-2xl bg-white shadow-xl border border-slate-200 flex items-center justify-center text-slate-800 hover:bg-slate-50 active:scale-95 transition" title="重新定位我">
-          <svg class="w-5 h-5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <button id="btn-recenter-map" type="button" class="map-floating-ctrl absolute top-4 right-4 w-11 h-11 rounded-2xl bg-[#16161A]/95 shadow-xl border border-[#2E2E38] flex items-center justify-center text-[#C7FF2E] hover:bg-[#22222A] active:scale-95 transition" title="重新定位我">
+          <svg class="w-5 h-5 text-[#C7FF2E]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"></path>
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"></path>
           </svg>
@@ -501,15 +502,15 @@
 
         <!-- Floating Bottom Drawer on Map (Collapsed preview of nearest orders) -->
         <div class="map-floating-ctrl absolute bottom-2 left-3 right-3">
-          <div class="bg-white/95 backdrop-blur-md rounded-2xl p-3.5 shadow-2xl border border-slate-200 flex items-center justify-between">
+          <div class="bg-[#16161A]/95 backdrop-blur-md rounded-2xl p-3.5 shadow-2xl border border-[#2E2E38] flex items-center justify-between">
             <div class="flex items-center gap-2.5">
-              <span class="w-3 h-3 rounded-full bg-emerald-500 animate-ping"></span>
+              <span class="w-3 h-3 rounded-full bg-[#C7FF2E] animate-ping"></span>
               <div>
-                <p class="text-xs font-bold text-slate-900">半徑 1.5km 叫車雷達啟動中</p>
-                <p id="map-status-subtext" class="text-[11px] text-slate-500">已偵測到 0 張可搶訂單</p>
+                <p class="text-xs font-extrabold text-[#F3F4F6]">半徑 1.5km 叫車雷達啟動中</p>
+                <p id="map-status-subtext" class="text-[11px] text-[#A1A1AA]">已偵測到 0 張可搶訂單</p>
               </div>
             </div>
-            <button id="btn-map-show-list" type="button" class="px-3.5 py-1.5 rounded-full bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition">
+            <button id="btn-map-show-list" type="button" class="px-4 py-2 rounded-full bg-[#C7FF2E] hover:bg-[#B8F020] text-[#0F0F0F] text-xs font-black transition active:scale-95">
               檢視清單
             </button>
           </div>
@@ -521,14 +522,14 @@
            ------------------------------------------------------------ -->
       <section id="view-tracking" class="hidden relative">
 
-        <!-- Top Tracking Navigation Bar (Matches "< Tracking walker" in right screen) -->
+        <!-- Top Tracking Navigation Bar -->
         <div class="map-floating-ctrl absolute top-3 left-4 right-4 flex items-center justify-between">
-          <button id="btn-tracking-back" type="button" class="w-10 h-10 rounded-full bg-white/90 backdrop-blur-md shadow-md flex items-center justify-center text-slate-800 hover:bg-white transition" title="返回">
+          <button id="btn-tracking-back" type="button" class="w-10 h-10 rounded-full bg-[#16161A]/90 backdrop-blur-md border border-[#2E2E38] shadow-md flex items-center justify-center text-[#F3F4F6] hover:bg-[#22222A] transition" title="返回">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 19l-7-7 7-7"></path>
             </svg>
           </button>
-          <div class="px-4 py-2 rounded-full bg-slate-900/80 backdrop-blur-md text-white text-xs font-bold shadow-md">
+          <div class="px-4 py-2 rounded-full bg-[#16161A]/90 backdrop-blur-md border border-[#2E2E38] text-[#F3F4F6] text-xs font-bold shadow-md">
             <span id="tracking-header-title">行程進行中 (Tracking Trip)</span>
           </div>
           <div class="w-10"></div>
@@ -540,18 +541,18 @@
         <!-- Lower 50%: Bottom Sheet (Matches Image Right Screen: Black Header + White Body) -->
         <div class="w-full flex-1 flex flex-col justify-end relative z-20 -mt-5">
           
-          <!-- Black Header Pill/Card (Matches "Ketrina Malik" header in screenshot) -->
-          <div class="bg-[#0f172a] text-white rounded-t-[32px] px-6 pt-6 pb-4 shadow-[0_-8px_24px_rgba(0,0,0,0.35)] flex items-center justify-between border-t border-slate-700/80">
-            <!-- Left: Passenger Avatar with Gold Ring & Rating -->
+          <!-- Dark Header Pill/Card -->
+          <div class="bg-[#16161A] text-[#F3F4F6] rounded-t-[32px] px-6 pt-6 pb-4 shadow-[0_-8px_24px_rgba(0,0,0,0.55)] flex items-center justify-between border-t border-[#2E2E38]">
+            <!-- Left: Passenger Avatar with Electric Lime Ring & Rating -->
             <div class="flex items-center gap-3">
-              <div class="w-12 h-12 rounded-full bg-slate-800 ring-2 ring-amber-400 p-0.5 shadow-md flex items-center justify-center text-lg font-bold">
+              <div class="w-12 h-12 rounded-full bg-[#1E1E24] ring-2 ring-[#C7FF2E] p-0.5 shadow-md flex items-center justify-center text-lg font-bold">
                 <span id="trip-passenger-avatar">👤</span>
               </div>
               <div>
-                <h4 id="trip-passenger-name" class="text-base font-extrabold text-white tracking-tight">乘客 媒合中</h4>
+                <h4 id="trip-passenger-name" class="text-base font-extrabold text-[#F3F4F6] tracking-tight">乘客 媒合中</h4>
                 <div class="flex items-center gap-1 text-xs text-amber-400 font-semibold mt-0.5">
                   <span>⭐⭐⭐⭐⭐</span>
-                  <span class="text-slate-400 text-[11px]">(5.0)</span>
+                  <span class="text-[#A1A1AA] text-[11px]">(5.0)</span>
                 </div>
               </div>
             </div>
@@ -564,62 +565,54 @@
                 </svg>
               </a>
 
-              <button id="btn-trip-call-dispatch" type="button" class="w-10 h-10 rounded-full bg-emerald-500 hover:bg-emerald-400 text-white flex items-center justify-center shadow-md active:scale-95 transition" title="中控代撥電話">
-                <svg class="w-5 h-5 fill-white" viewBox="0 0 24 24">
+              <button id="btn-trip-call-dispatch" type="button" class="w-10 h-10 rounded-full bg-[#C7FF2E] hover:bg-[#B8F020] text-[#0F0F0F] flex items-center justify-center shadow-md active:scale-95 transition" title="中控代撥電話">
+                <svg class="w-5 h-5 fill-[#0F0F0F]" viewBox="0 0 24 24">
                   <path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/>
                 </svg>
               </button>
             </div>
           </div>
 
-          <!-- White Lower Container (Matches "Start walking / End walking" & Progress Slider) -->
-          <div class="bg-white px-6 py-5 space-y-4 shadow-2xl overflow-y-auto max-h-[50vh] custom-scrollbar">
+          <!-- Dark Lower Container -->
+          <div class="bg-[#121215] border-t border-[#24242C] px-6 py-5 space-y-4 shadow-2xl overflow-y-auto max-h-[50vh] custom-scrollbar">
 
-            <!-- Step 1: Start Location (Green Pin) -->
+            <!-- Step 1: Start Location -->
             <div id="trip-step1-box" class="flex items-start gap-3">
-              <div id="trip-step1-icon" class="w-7 h-7 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0 mt-0.5">
-                <svg class="w-4 h-4 fill-emerald-600" viewBox="0 0 24 24">
-                  <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/>
-                </svg>
-              </div>
+              <div id="trip-step1-icon" class="driver-badge-pickup mt-0.5">上</div>
               <div class="min-w-0 flex-1">
-                <p id="trip-step1-title" class="text-xs font-bold text-slate-500">前往上車地點</p>
-                <p id="trip-pickup-addr" class="text-sm font-extrabold text-slate-900 truncate">載入中...</p>
-                <p id="trip-eta-text" class="text-xs text-emerald-600 font-semibold mt-0.5">預計 5 分鐘抵達</p>
+                <p id="trip-step1-title" class="text-xs font-bold text-[#A1A1AA]">前往上車地點</p>
+                <p id="trip-pickup-addr" class="text-sm font-extrabold text-[#F3F4F6] truncate">載入中...</p>
+                <p id="trip-eta-text" class="text-xs text-[#C7FF2E] font-semibold mt-0.5">預計 5 分鐘抵達</p>
               </div>
             </div>
 
-            <!-- Step 2: End Location (Yellow Flag) -->
-            <div id="trip-step2-box" class="flex items-start gap-3 pt-2 border-t border-slate-100">
-              <div id="trip-step2-icon" class="w-7 h-7 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center shrink-0 mt-0.5">
-                <svg class="w-4 h-4 fill-amber-600" viewBox="0 0 24 24">
-                  <path d="M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6z"/>
-                </svg>
-              </div>
+            <!-- Step 2: End Location -->
+            <div id="trip-step2-box" class="flex items-start gap-3 pt-3 border-t border-[#24242C]">
+              <div id="trip-step2-icon" class="driver-badge-dropoff mt-0.5">下</div>
               <div class="min-w-0 flex-1">
-                <p id="trip-step2-title" class="text-xs font-bold text-slate-500">前往下車地點</p>
-                <p id="trip-dropoff-addr" class="text-sm font-extrabold text-slate-900 truncate">載入中...</p>
-                <p id="trip-step2-subtext" class="hidden text-xs text-amber-600 font-semibold mt-0.5">目前導航目的地</p>
+                <p id="trip-step2-title" class="text-xs font-bold text-[#A1A1AA]">前往下車地點</p>
+                <p id="trip-dropoff-addr" class="text-sm font-extrabold text-[#F3F4F6] truncate">載入中...</p>
+                <p id="trip-step2-subtext" class="hidden text-xs text-amber-300 font-semibold mt-0.5">目前導航目的地</p>
               </div>
             </div>
 
-            <!-- Step 3: Progress Slider (Matches image: Starting [===O===] End) -->
+            <!-- Step 3: Progress Slider -->
             <div class="pt-2 space-y-1.5">
-              <div class="flex justify-between text-[11px] font-bold text-slate-400">
+              <div class="flex justify-between text-[11px] font-bold text-[#71717A]">
                 <span id="trip-stage-start-label">前往接客</span>
                 <span id="trip-stage-mid-label">已到點</span>
                 <span id="trip-stage-end-label">行程結單</span>
               </div>
 
               <!-- Track with moving circular handle -->
-              <div class="relative w-full h-2.5 bg-slate-100 rounded-full overflow-visible">
-                <div id="trip-progress-fill" class="h-full bg-emerald-500 rounded-full transition-all duration-500" style="width: 30%;"></div>
-                <div id="trip-progress-knob" class="absolute top-1/2 -translate-y-1/2 -ml-2.5 w-6 h-6 rounded-full bg-white ring-2 ring-emerald-500 shadow-md flex items-center justify-center text-[10px] transition-all duration-500" style="left: 30%;">
+              <div class="relative w-full h-2.5 bg-[#24242C] rounded-full overflow-visible">
+                <div id="trip-progress-fill" class="h-full bg-[#C7FF2E] rounded-full transition-all duration-500" style="width: 30%;"></div>
+                <div id="trip-progress-knob" class="absolute top-1/2 -translate-y-1/2 -ml-2.5 w-6 h-6 rounded-full bg-[#16161A] ring-2 ring-[#C7FF2E] shadow-md flex items-center justify-center text-[10px] transition-all duration-500" style="left: 30%;">
                   🚕
                 </div>
               </div>
 
-              <div class="flex justify-between text-[10px] font-semibold text-slate-400 pt-0.5">
+              <div class="flex justify-between text-[10px] font-semibold text-[#71717A] pt-0.5">
                 <span>0 km</span>
                 <span id="trip-progress-dist-text">1.2 km</span>
                 <span id="trip-progress-total-dist">3.5 km</span>
@@ -627,19 +620,19 @@
             </div>
 
             <!-- Step 4: Big Driver Action Buttons -->
-            <div class="pt-2 space-y-2">
-              <button id="btn-trip-main-action" type="button" class="w-full py-3.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm shadow-lg shadow-emerald-600/30 active:scale-98 transition flex items-center justify-center gap-2">
+            <div class="pt-2 space-y-2.5">
+              <button id="btn-trip-main-action" type="button" class="w-full py-3.5 px-4 rounded-2xl bg-[#C7FF2E] hover:bg-[#B8F020] text-[#0F0F0F] font-black text-sm shadow-lg shadow-[#C7FF2E]/25 active:scale-98 transition flex items-center justify-center gap-2">
                 <span id="trip-main-action-icon">🔔</span>
                 <span id="trip-main-action-text">我已抵達上車地點（到點通知）</span>
               </button>
 
-              <button id="btn-trip-no-show" type="button" class="hidden w-full py-2.5 px-4 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-extrabold text-xs transition flex items-center justify-center gap-1.5 active:scale-98">
+              <button id="btn-trip-no-show" type="button" class="hidden w-full py-3 px-4 rounded-xl bg-rose-500/12 hover:bg-rose-500/20 text-rose-300 border border-rose-400/35 font-extrabold text-xs transition flex items-center justify-center gap-1.5 active:scale-98">
                 <span>🚫</span>
                 <span>客人未出現（取消訂單並領取 +1 補單點數）</span>
               </button>
 
-              <a id="btn-trip-ext-nav" href="#" target="_blank" class="w-full py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs transition flex items-center justify-center gap-1.5">
-                <svg class="w-4 h-4 text-emerald-600" fill="currentColor" viewBox="0 0 24 24">
+              <a id="btn-trip-ext-nav" href="#" target="_blank" class="w-full py-3 px-4 rounded-xl bg-[#1E1E24] hover:bg-[#26262F] border border-[#2E2E38] text-[#F3F4F6] font-bold text-xs transition flex items-center justify-center gap-1.5">
+                <svg class="w-4 h-4 text-[#C7FF2E]" fill="currentColor" viewBox="0 0 24 24">
                   <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/>
                 </svg>
                 <span id="btn-trip-ext-nav-text">開啟 Google Maps 語音導航</span>
@@ -654,13 +647,13 @@
       <!-- ------------------------------------------------------------
            VIEW D: Personal Profile View (100% 參照最新設計圖)
            ------------------------------------------------------------ -->
-      <section id="view-profile" class="hidden flex-col min-h-screen bg-white text-[#0F0F0F] p-5 pb-32 space-y-6">
-        
+      <section id="view-profile" class="hidden flex-col min-h-screen bg-[#0F0F0F] text-[#F3F4F6] p-5 pb-32 space-y-6">
+
         <!-- Top Profile Info (Avatar + Name + Phone) -->
-        <div class="flex flex-col items-start pt-3 space-y-2">
+        <div class="flex flex-col items-start pt-3 space-y-2.5">
           <!-- 預設頭像 (高辨識度電光綠底 + 質感司機向量圖示) -->
           <div class="relative inline-block">
-            <div class="w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-[#C7FF2E] overflow-hidden flex items-center justify-center border-4 border-white shadow-xl shadow-[#C7FF2E]/25">
+            <div class="w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-[#C7FF2E] overflow-hidden flex items-center justify-center border-4 border-[#1E1E24] shadow-xl shadow-[#C7FF2E]/20">
               <svg class="w-full h-full" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <circle cx="50" cy="50" r="50" fill="#C7FF2E"/>
                 <path d="M18 96C18 78 32 74 50 74C68 74 82 78 82 96V100H18V96Z" fill="#18181D"/>
@@ -678,123 +671,123 @@
                 <path d="M37 49C37 61 63 61 63 49" stroke="#222228" stroke-width="1.6" stroke-dasharray="1 2.5" stroke-linecap="round"/>
               </svg>
             </div>
-            <span class="absolute bottom-1 right-1 w-5 h-5 rounded-full bg-[#C7FF2E] ring-4 ring-white shadow-md"></span>
+            <span class="absolute bottom-1 right-1 w-5 h-5 rounded-full bg-[#C7FF2E] ring-4 ring-[#0F0F0F] shadow-md"></span>
           </div>
 
-          <!-- 司機姓名與電話 (參照設計圖字體大小與層級) -->
+          <!-- 司機姓名與電話 -->
           <div class="pt-1">
-            <h2 id="prof-display-name" class="text-3xl sm:text-4xl font-black text-neutral-900 tracking-tight">Mike Wang / Work</h2>
-            <p id="prof-phone-subtitle" class="text-sm font-semibold text-neutral-500 mt-0.5">+886 912-345-678 · CEQ-7710</p>
+            <h2 id="prof-display-name" class="text-3xl sm:text-4xl font-black text-[#F3F4F6] tracking-tight">Mike Wang / Work</h2>
+            <p id="prof-phone-subtitle" class="text-sm font-semibold text-[#A1A1AA] mt-0.5">+886 912-345-678 · CEQ-7710</p>
           </div>
         </div>
 
-        <!-- 頂部膠囊按鈕 (AutoPass Member & Upgrade) -->
+        <!-- 頂部膠囊按鈕 -->
         <div class="flex items-center gap-3">
           <div class="flex-1 py-3.5 px-4 rounded-full bg-[#C7FF2E] text-[#0F0F0F] font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm">
             <span>👑</span>
             <span id="prof-member-badge">AutoPass 認證司機</span>
           </div>
-          <button id="btn-prof-upgrade" type="button" class="flex-1 py-3.5 px-4 rounded-full bg-black hover:bg-neutral-900 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm border border-neutral-800 transition active:scale-95 btn-spring">
+          <button id="btn-prof-upgrade" type="button" class="flex-1 py-3.5 px-4 rounded-full bg-[#1E1E24] hover:bg-[#272730] text-[#F3F4F6] font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm border border-[#2E2E38] transition active:scale-95 btn-spring">
             <span>切換司機</span>
-            <span class="text-xs text-neutral-400">➔</span>
+            <span class="text-xs text-[#C7FF2E]">➔</span>
           </button>
         </div>
 
-        <!-- 數據統計黑卡 (3 格數據 + 電光綠進度條) -->
-        <div class="rounded-[32px] bg-black text-white p-6 shadow-2xl border border-neutral-900 space-y-4">
-          <div class="grid grid-cols-3 gap-2 text-center divide-x divide-neutral-800/80">
+        <!-- 數據統計深炭卡 (3 格數據 + 電光綠進度條) -->
+        <div class="rounded-[28px] bg-[#16161A] text-[#F3F4F6] p-6 shadow-2xl border border-[#2A2A32] space-y-4">
+          <div class="grid grid-cols-3 gap-2 text-center divide-x divide-[#2A2A32]">
             <div class="space-y-1">
-              <p id="prof-stat-rides" class="text-3xl sm:text-4xl font-black text-white tracking-tight">12</p>
-              <p class="text-[11px] sm:text-xs font-bold text-neutral-400">趟數 Rides</p>
+              <p id="prof-stat-rides" class="text-3xl sm:text-4xl font-black text-[#F3F4F6] tracking-tight">12</p>
+              <p class="text-[11px] sm:text-xs font-bold text-[#A1A1AA]">趟數 Rides</p>
             </div>
             <div class="space-y-1">
-              <p id="prof-stat-distance" class="text-3xl sm:text-4xl font-black text-white tracking-tight">48 km</p>
-              <p class="text-[11px] sm:text-xs font-bold text-neutral-400">里程 Traveled</p>
+              <p id="prof-stat-distance" class="text-3xl sm:text-4xl font-black text-[#F3F4F6] tracking-tight">48 km</p>
+              <p class="text-[11px] sm:text-xs font-bold text-[#A1A1AA]">里程 Traveled</p>
             </div>
             <div class="space-y-1">
               <p id="prof-stat-earnings" class="text-3xl sm:text-4xl font-black text-[#C7FF2E] tracking-tight">$1,850</p>
-              <p class="text-[11px] sm:text-xs font-bold text-neutral-400">營收 Saved</p>
+              <p class="text-[11px] sm:text-xs font-bold text-[#A1A1AA]">營收 Saved</p>
             </div>
           </div>
-          
-          <!-- 進度條 (Monthly limit · 72%) -->
+
+          <!-- 進度條 -->
           <div class="pt-2 space-y-1.5">
-            <div class="w-full h-2 rounded-full bg-neutral-800 overflow-hidden">
-              <div id="prof-progress-bar" class="h-full rounded-full bg-[#C7FF2E] shadow-[0_0_10px_#C7FF2E] transition-all duration-700" style="width: 72%;"></div>
+            <div class="w-full h-2 rounded-full bg-[#24242C] overflow-hidden">
+              <div id="prof-progress-bar" class="h-full rounded-full bg-[#C7FF2E] shadow-[0_0_10px_rgba(199,255,46,0.55)] transition-all duration-700" style="width: 72%;"></div>
             </div>
-            <div class="flex items-center justify-between text-[11px] text-neutral-400 font-bold px-0.5">
+            <div class="flex items-center justify-between text-[11px] text-[#A1A1AA] font-bold px-0.5">
               <span id="prof-progress-text">今日目標進度 · 72%</span>
               <span class="text-[#C7FF2E]">好評率 99%</span>
             </div>
           </div>
         </div>
 
-        <!-- Settings 區塊 (大型圓角設定項目列表) -->
+        <!-- Settings 區塊 (深炭圓角設定項目列表) -->
         <div class="space-y-3 pt-1">
-          <h3 class="text-base font-black text-neutral-900 px-1 tracking-tight">Settings</h3>
+          <h3 class="text-base font-black text-[#F3F4F6] px-1 tracking-tight">Settings</h3>
           <div class="space-y-2.5">
-            <!-- 項目 0: 住家位置設定 (供「依離家近」順路回家排序使用) -->
-            <button id="btn-prof-home-location" type="button" class="w-full p-4 rounded-3xl bg-[#F3F4F6] hover:bg-[#EBECEF] active:scale-[0.99] transition text-left flex items-center justify-between border border-neutral-200/60 shadow-sm cursor-pointer">
+            <!-- 項目 0: 住家位置設定 -->
+            <button id="btn-prof-home-location" type="button" class="w-full p-4 rounded-3xl bg-[#16161A] hover:bg-[#1E1E24] active:scale-[0.99] transition text-left flex items-center justify-between border border-[#2A2A32] shadow-sm cursor-pointer">
               <div class="space-y-0.5 pr-2 min-w-0 flex-1">
-                <p class="text-sm font-black text-neutral-900">🏠 住家位置設定（順路回家）</p>
-                <p id="prof-item-home-info" class="text-xs text-neutral-500 font-medium truncate">尚未設定 · 點此輸入家裡區域、地址或地標</p>
+                <p class="text-sm font-black text-[#F3F4F6]">🏠 住家位置設定（順路回家）</p>
+                <p id="prof-item-home-info" class="text-xs text-[#A1A1AA] font-medium truncate">尚未設定 · 點此輸入家裡區域、地址或地標</p>
               </div>
-              <div class="w-8 h-8 rounded-full bg-white flex items-center justify-center text-neutral-900 shadow-sm shrink-0 font-bold">
+              <div class="w-8 h-8 rounded-full bg-[#24242C] border border-[#343440] flex items-center justify-center text-[#C7FF2E] shrink-0 font-bold">
                 ➔
               </div>
             </button>
 
-            <!-- 項目 1: 車輛與乘車規定 (點擊開啟編輯 Modal) -->
-            <button id="btn-prof-edit-car" type="button" class="w-full p-4 rounded-3xl bg-[#F3F4F6] hover:bg-[#EBECEF] active:scale-[0.99] transition text-left flex items-center justify-between border border-neutral-200/60 shadow-sm cursor-pointer">
-              <div class="space-y-0.5 pr-2">
-                <p class="text-sm font-black text-neutral-900">車輛設定與專屬車卡</p>
-                <p id="prof-item-car-info" class="text-xs text-neutral-500 font-medium truncate">CEQ-7710 · Kia Stonic · 🚭禁菸 🚯禁食 🤮嘔吐加收3000</p>
+            <!-- 項目 1: 車輛與乘車規定 -->
+            <button id="btn-prof-edit-car" type="button" class="w-full p-4 rounded-3xl bg-[#16161A] hover:bg-[#1E1E24] active:scale-[0.99] transition text-left flex items-center justify-between border border-[#2A2A32] shadow-sm cursor-pointer">
+              <div class="space-y-0.5 pr-2 min-w-0 flex-1">
+                <p class="text-sm font-black text-[#F3F4F6]">車輛設定與專屬車卡</p>
+                <p id="prof-item-car-info" class="text-xs text-[#A1A1AA] font-medium truncate">CEQ-7710 · Kia Stonic · 🚭禁菸 🚯禁食 🤮嘔吐加收3000</p>
               </div>
-              <div class="w-8 h-8 rounded-full bg-white flex items-center justify-center text-neutral-900 shadow-sm shrink-0 font-bold">
+              <div class="w-8 h-8 rounded-full bg-[#24242C] border border-[#343440] flex items-center justify-center text-[#C7FF2E] shrink-0 font-bold">
                 ➔
               </div>
             </button>
 
-            <!-- 項目 2: 付款設定 (Payment Methods) -->
-            <button id="btn-prof-payment" type="button" class="w-full p-4 rounded-3xl bg-[#F3F4F6] hover:bg-[#EBECEF] active:scale-[0.99] transition text-left flex items-center justify-between border border-neutral-200/60 shadow-sm cursor-pointer">
-              <div class="space-y-0.5 pr-2">
-                <p class="text-sm font-black text-neutral-900">付款與費率設定 (Payment Methods)</p>
-                <p class="text-xs text-neutral-500 font-medium truncate">現金收費 · 起步基本費 $50 · 系統自動精準算費</p>
+            <!-- 項目 2: 付款設定 -->
+            <button id="btn-prof-payment" type="button" class="w-full p-4 rounded-3xl bg-[#16161A] hover:bg-[#1E1E24] active:scale-[0.99] transition text-left flex items-center justify-between border border-[#2A2A32] shadow-sm cursor-pointer">
+              <div class="space-y-0.5 pr-2 min-w-0 flex-1">
+                <p class="text-sm font-black text-[#F3F4F6]">付款與費率設定 (Payment Methods)</p>
+                <p class="text-xs text-[#A1A1AA] font-medium truncate">現金收費 · 起步基本費 $50 · 系統自動精準算費</p>
               </div>
-              <div class="w-8 h-8 rounded-full bg-white flex items-center justify-center text-neutral-900 shadow-sm shrink-0 font-bold">
+              <div class="w-8 h-8 rounded-full bg-[#24242C] border border-[#343440] flex items-center justify-center text-[#C7FF2E] shrink-0 font-bold">
                 ➔
               </div>
             </button>
 
-            <!-- 項目 3: 安全防護 (Safety Settings) -->
-            <button id="btn-prof-safety" type="button" class="w-full p-4 rounded-3xl bg-[#F3F4F6] hover:bg-[#EBECEF] active:scale-[0.99] transition text-left flex items-center justify-between border border-neutral-200/60 shadow-sm cursor-pointer">
-              <div class="space-y-0.5 pr-2">
-                <p class="text-sm font-black text-neutral-900">安全守護與通訊 (Safety Settings)</p>
-                <p class="text-xs text-neutral-500 font-medium truncate">已啟動 · 行程即時守護 · 雙向語音私聊</p>
+            <!-- 項目 3: 安全防護 -->
+            <button id="btn-prof-safety" type="button" class="w-full p-4 rounded-3xl bg-[#16161A] hover:bg-[#1E1E24] active:scale-[0.99] transition text-left flex items-center justify-between border border-[#2A2A32] shadow-sm cursor-pointer">
+              <div class="space-y-0.5 pr-2 min-w-0 flex-1">
+                <p class="text-sm font-black text-[#F3F4F6]">安全守護與通訊 (Safety Settings)</p>
+                <p class="text-xs text-[#A1A1AA] font-medium truncate">已啟動 · 行程即時守護 · 雙向語音私聊</p>
               </div>
-              <div class="w-8 h-8 rounded-full bg-white flex items-center justify-center text-neutral-900 shadow-sm shrink-0 font-bold">
+              <div class="w-8 h-8 rounded-full bg-[#24242C] border border-[#343440] flex items-center justify-center text-[#C7FF2E] shrink-0 font-bold">
                 ➔
               </div>
             </button>
 
-            <!-- 項目 4: 常客固定路線 (Regular Customers) -->
-            <button id="btn-prof-regular-cust" type="button" class="w-full p-4 rounded-3xl bg-[#F3F4F6] hover:bg-[#EBECEF] active:scale-[0.99] transition text-left flex items-center justify-between border border-neutral-200/60 shadow-sm cursor-pointer">
-              <div class="space-y-0.5 pr-2">
-                <p class="text-sm font-black text-neutral-900">常客固定路線與金額管理</p>
-                <p class="text-xs text-neutral-500 font-medium truncate">指定熟客特定路線自動比對套用固定金額</p>
+            <!-- 項目 4: 常客固定路線 -->
+            <button id="btn-prof-regular-cust" type="button" class="w-full p-4 rounded-3xl bg-[#16161A] hover:bg-[#1E1E24] active:scale-[0.99] transition text-left flex items-center justify-between border border-[#2A2A32] shadow-sm cursor-pointer">
+              <div class="space-y-0.5 pr-2 min-w-0 flex-1">
+                <p class="text-sm font-black text-[#F3F4F6]">常客固定路線與金額管理</p>
+                <p class="text-xs text-[#A1A1AA] font-medium truncate">指定熟客特定路線自動比對套用固定金額</p>
               </div>
-              <div class="w-8 h-8 rounded-full bg-white flex items-center justify-center text-neutral-900 shadow-sm shrink-0 font-bold">
+              <div class="w-8 h-8 rounded-full bg-[#24242C] border border-[#343440] flex items-center justify-center text-[#C7FF2E] shrink-0 font-bold">
                 ➔
               </div>
             </button>
 
             <!-- 項目 5: 更換司機身分 -->
-            <button id="btn-prof-switch-driver" type="button" class="w-full p-4 rounded-3xl bg-[#F3F4F6] hover:bg-[#EBECEF] active:scale-[0.99] transition text-left flex items-center justify-between border border-neutral-200/60 shadow-sm cursor-pointer">
-              <div class="space-y-0.5 pr-2">
-                <p class="text-sm font-black text-neutral-900">更換司機帳號登入</p>
-                <p class="text-xs text-neutral-500 font-medium truncate">輸入車牌號碼或電話快速切換登入身分</p>
+            <button id="btn-prof-switch-driver" type="button" class="w-full p-4 rounded-3xl bg-[#16161A] hover:bg-[#1E1E24] active:scale-[0.99] transition text-left flex items-center justify-between border border-[#2A2A32] shadow-sm cursor-pointer">
+              <div class="space-y-0.5 pr-2 min-w-0 flex-1">
+                <p class="text-sm font-black text-[#F3F4F6]">更換司機帳號登入</p>
+                <p class="text-xs text-[#A1A1AA] font-medium truncate">輸入車牌號碼或電話快速切換登入身分</p>
               </div>
-              <div class="w-8 h-8 rounded-full bg-white flex items-center justify-center text-neutral-900 shadow-sm shrink-0 font-bold">
+              <div class="w-8 h-8 rounded-full bg-[#24242C] border border-[#343440] flex items-center justify-center text-[#C7FF2E] shrink-0 font-bold">
                 ➔
               </div>
             </button>
@@ -866,22 +859,22 @@
     </nav>
 
     <!-- ==============================================================
-         6. Slide-in Side Drawer (Driver Profile Edit & History Orders)
+         6. Slide-in Side Drawer (Driver Profile Edit & History Orders — Unified Dark)
          ============================================================== -->
-    <div id="drawer-backdrop" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm transition-opacity"></div>
-    <aside id="side-drawer" class="fixed top-0 right-0 bottom-0 z-50 w-full max-w-sm bg-white shadow-2xl transform translate-x-full transition-transform duration-300 flex flex-col">
+    <div id="drawer-backdrop" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm transition-opacity"></div>
+    <aside id="side-drawer" class="fixed top-0 right-0 bottom-0 z-50 w-full max-w-sm bg-[#121215] border-l border-[#2A2A32] text-[#F3F4F6] shadow-2xl transform translate-x-full transition-transform duration-300 flex flex-col">
       <!-- Drawer Header -->
-      <div class="p-5 bg-slate-900 text-white flex items-center justify-between">
+      <div class="p-5 bg-[#16161A] border-b border-[#2A2A32] text-[#F3F4F6] flex items-center justify-between">
         <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-full bg-amber-400 text-slate-950 flex items-center justify-center font-extrabold text-sm">
+          <div class="w-10 h-10 rounded-full bg-[#C7FF2E] text-[#0F0F0F] flex items-center justify-center font-black text-sm">
             <span id="drawer-avatar-txt">運</span>
           </div>
           <div>
-            <h3 id="drawer-driver-title" class="font-extrabold text-base">司機中心</h3>
-            <p id="drawer-driver-status" class="text-xs text-emerald-400 font-semibold">● 在線中</p>
+            <h3 id="drawer-driver-title" class="font-extrabold text-base text-[#F3F4F6]">司機中心</h3>
+            <p id="drawer-driver-status" class="text-xs text-[#C7FF2E] font-semibold">● 在線中</p>
           </div>
         </div>
-        <button id="btn-close-drawer" type="button" class="p-2 rounded-full hover:bg-slate-800 text-slate-400 hover:text-white transition">
+        <button id="btn-close-drawer" type="button" class="p-2 rounded-full hover:bg-[#24242C] text-[#A1A1AA] hover:text-[#F3F4F6] transition">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
           </svg>
@@ -889,25 +882,25 @@
       </div>
 
       <!-- Quick Switch Driver Action -->
-      <div class="p-3.5 bg-amber-50 border-b border-amber-200/80 flex items-center justify-between text-xs">
+      <div class="p-3.5 bg-amber-500/10 border-b border-amber-400/25 flex items-center justify-between text-xs">
         <div>
-          <p class="text-slate-900 font-extrabold">更換或登入司機身分？</p>
-          <p class="text-[11px] text-slate-500">輸入車號或電話即可切換</p>
+          <p class="text-[#F3F4F6] font-extrabold">更換或登入司機身分？</p>
+          <p class="text-[11px] text-[#A1A1AA]">輸入車號或電話即可切換</p>
         </div>
-        <button id="btn-drawer-switch-driver" type="button" class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 font-black shadow-sm">
+        <button id="btn-drawer-switch-driver" type="button" class="px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0F0F0F] font-black shadow-sm">
           切換司機
         </button>
       </div>
 
       <!-- Drawer Tabs (司機資料 / 歷史行程 / 常客) -->
-      <div class="flex border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-600">
-        <button id="tab-btn-profile" type="button" class="flex-1 py-3 border-b-2 border-emerald-600 text-emerald-600 font-extrabold">
+      <div class="flex border-b border-[#2A2A32] bg-[#16161A] text-xs font-bold text-[#A1A1AA]">
+        <button id="tab-btn-profile" type="button" class="flex-1 py-3 border-b-2 border-[#C7FF2E] text-[#C7FF2E] font-extrabold">
           個人與車輛資料
         </button>
-        <button id="tab-btn-history" type="button" class="flex-1 py-3 border-b-2 border-transparent hover:text-slate-900">
+        <button id="tab-btn-history" type="button" class="flex-1 py-3 border-b-2 border-transparent hover:text-[#F3F4F6]">
           歷史接單紀錄
         </button>
-        <button id="tab-btn-regular-customers" type="button" class="flex-1 py-3 border-b-2 border-transparent hover:text-slate-900">
+        <button id="tab-btn-regular-customers" type="button" class="flex-1 py-3 border-b-2 border-transparent hover:text-[#F3F4F6]">
           常客
         </button>
       </div>
@@ -915,44 +908,44 @@
       <!-- Tab Content 1: Driver Profile Form (含專屬車卡即時預覽與自由備註區) -->
       <div id="tab-content-profile" class="flex-1 p-5 overflow-y-auto space-y-4 custom-scrollbar">
         <!-- 🚗 專屬車卡即時預覽 (模擬乘客中單後看到的車卡) -->
-        <div class="rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-slate-950 p-4 text-white shadow-xl border border-slate-700/60 relative overflow-hidden space-y-3">
-          <div class="absolute -right-6 -bottom-6 w-28 h-28 rounded-full bg-amber-500/10 blur-xl pointer-events-none"></div>
+        <div class="rounded-2xl bg-gradient-to-br from-[#1C1C22] via-[#16161B] to-[#121216] p-4 text-[#F3F4F6] shadow-xl border border-[#2E2E38] relative overflow-hidden space-y-3">
+          <div class="absolute -right-6 -bottom-6 w-28 h-28 rounded-full bg-[#C7FF2E]/10 blur-xl pointer-events-none"></div>
 
-          <div class="flex items-center justify-between pb-2 border-b border-slate-700/80">
+          <div class="flex items-center justify-between pb-2 border-b border-[#2A2A32]">
             <div class="flex items-center gap-1.5">
               <span class="text-sm">🚖</span>
-              <span class="text-[11px] font-black tracking-wide text-amber-400">專屬司機車卡 (乘客視角)</span>
+              <span class="text-[11px] font-black tracking-wide text-[#C7FF2E]">專屬司機車卡 (乘客視角)</span>
             </div>
-            <span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30">即時預覽</span>
+            <span class="text-[10px] px-2 py-0.5 rounded-full bg-[#C7FF2E]/15 text-[#C7FF2E] font-bold border border-[#C7FF2E]/35">即時預覽</span>
           </div>
 
           <!-- 車卡資訊格 -->
           <div class="grid grid-cols-2 gap-2 text-[11px]">
             <div>
-              <span class="text-slate-400">駕駛稱呼：</span>
-              <span id="preview-card-name" class="font-extrabold text-white">未登入</span>
+              <span class="text-[#A1A1AA]">駕駛稱呼：</span>
+              <span id="preview-card-name" class="font-extrabold text-[#F3F4F6]">未登入</span>
             </div>
             <div>
-              <span class="text-slate-400">車牌號碼：</span>
-              <span id="preview-card-plate" class="font-extrabold text-amber-300 font-mono">點此驗證車牌</span>
+              <span class="text-[#A1A1AA]">車牌號碼：</span>
+              <span id="preview-card-plate" class="font-extrabold text-[#C7FF2E] font-mono">點此驗證車牌</span>
             </div>
             <div>
-              <span class="text-slate-400">車輛廠牌：</span>
-              <span id="preview-card-brand" class="font-bold text-slate-200">TOYOTA</span>
+              <span class="text-[#A1A1AA]">車輛廠牌：</span>
+              <span id="preview-card-brand" class="font-bold text-[#E4E4E7]">TOYOTA</span>
             </div>
             <div>
-              <span class="text-slate-400">車身顏色：</span>
-              <span id="preview-card-color" class="font-bold text-slate-200">黑色</span>
+              <span class="text-[#A1A1AA]">車身顏色：</span>
+              <span id="preview-card-color" class="font-bold text-[#E4E4E7]">黑色</span>
             </div>
           </div>
 
           <!-- 乘車注意事項展示 (車卡最核心部分) -->
-          <div class="p-2.5 rounded-xl bg-slate-950/80 border border-amber-500/30 text-[11px]">
-            <div class="flex items-center gap-1 text-amber-400 font-extrabold mb-1 text-[10px]">
+          <div class="p-2.5 rounded-xl bg-[#0F0F12]/90 border border-amber-400/30 text-[11px]">
+            <div class="flex items-center gap-1 text-amber-300 font-extrabold mb-1 text-[10px]">
               <span>📌</span>
               <span>乘車注意事項 (乘客中單後可見)：</span>
             </div>
-            <p id="preview-card-notes" class="text-slate-200 leading-relaxed font-medium break-words">
+            <p id="preview-card-notes" class="text-[#E4E4E7] leading-relaxed font-medium break-words">
               🚭 禁菸 🚯 禁食 🤮 嘔吐加收3000
             </p>
           </div>
@@ -961,172 +954,172 @@
         <!-- 編輯表單 -->
         <form id="driver-profile-form" class="space-y-3.5 text-xs">
           <div>
-            <label class="block font-bold text-slate-700 mb-1">司機姓名 / 稱呼</label>
-            <input id="input-display-name" type="text" required class="w-full p-2.5 rounded-xl border border-slate-300 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none text-slate-900 font-medium">
+            <label class="block font-bold text-[#D4D4D8] mb-1">司機姓名 / 稱呼</label>
+            <input id="input-display-name" type="text" required class="driver-input w-full p-2.5 rounded-xl !text-sm font-medium">
           </div>
           <div>
-            <label class="block font-bold text-slate-700 mb-1">車牌號碼</label>
-            <input id="input-plate-number" type="text" required placeholder="例：TDC-8888" class="w-full p-2.5 rounded-xl border border-slate-300 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none text-slate-900 uppercase font-mono font-bold">
+            <label class="block font-bold text-[#D4D4D8] mb-1">車牌號碼</label>
+            <input id="input-plate-number" type="text" required placeholder="例：TDC-8888" class="driver-input w-full p-2.5 rounded-xl !text-sm uppercase font-mono font-bold">
           </div>
           <div class="grid grid-cols-2 gap-2">
             <div>
-              <label class="block font-bold text-slate-700 mb-1">車輛廠牌 / 車型</label>
-              <input id="input-car-brand" type="text" required placeholder="例：TOYOTA RAV4" class="w-full p-2.5 rounded-xl border border-slate-300 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none text-slate-900">
+              <label class="block font-bold text-[#D4D4D8] mb-1">車輛廠牌 / 車型</label>
+              <input id="input-car-brand" type="text" required placeholder="例：TOYOTA RAV4" class="driver-input w-full p-2.5 rounded-xl !text-sm">
             </div>
             <div>
-              <label class="block font-bold text-slate-700 mb-1">車身顏色</label>
-              <input id="input-car-color" type="text" required placeholder="例：黑色" class="w-full p-2.5 rounded-xl border border-slate-300 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none text-slate-900">
+              <label class="block font-bold text-[#D4D4D8] mb-1">車身顏色</label>
+              <input id="input-car-color" type="text" required placeholder="例：黑色" class="driver-input w-full p-2.5 rounded-xl !text-sm">
             </div>
           </div>
           <div>
-            <label class="block font-bold text-slate-700 mb-1">聯絡電話</label>
-            <input id="input-driver-phone" type="tel" placeholder="例：0912345678" class="w-full p-2.5 rounded-xl border border-slate-300 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none text-slate-900 font-mono">
+            <label class="block font-bold text-[#D4D4D8] mb-1">聯絡電話</label>
+            <input id="input-driver-phone" type="tel" placeholder="例：0912345678" class="driver-input w-full p-2.5 rounded-xl !text-sm font-mono">
           </div>
 
           <!-- 車內備註與注意事項自由輸入區 -->
-          <div class="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200/90 space-y-2.5">
+          <div class="p-3.5 rounded-2xl bg-[#16161A] border border-amber-400/30 space-y-2.5">
             <div class="flex items-center justify-between">
-              <label for="input-driver-notes" class="block font-extrabold text-slate-800 text-xs flex items-center gap-1.5">
+              <label for="input-driver-notes" class="block font-extrabold text-amber-300 text-xs flex items-center gap-1.5">
                 <span>📝 車內備註 / 注意事項 (自由輸入)</span>
               </label>
-              <span id="notes-char-count" class="text-[10px] font-mono text-slate-500 font-bold">0 / 150</span>
+              <span id="notes-char-count" class="text-[10px] font-mono text-[#A1A1AA] font-bold">0 / 150</span>
             </div>
 
-            <p class="text-[11px] text-slate-500 leading-relaxed">
+            <p class="text-[11px] text-[#A1A1AA] leading-relaxed">
               司機夥伴可自由輸入乘車注意事項（如禁菸、空間大小、寵物友善、手機充電等），將於接單成功後顯示在乘客的車卡上。
             </p>
 
             <div class="relative">
-              <textarea id="input-driver-notes" rows="3" maxlength="150" placeholder="例如：🚭 全車禁菸 🚯 禁食 🤮 嘔吐加收3000、後車廂可放 2 只 28 吋大行李、提供手機充電線..." class="w-full p-2.5 rounded-xl border border-slate-300 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 outline-none text-slate-900 leading-relaxed resize-none text-xs bg-white"></textarea>
+              <textarea id="input-driver-notes" rows="3" maxlength="150" placeholder="例如：🚭 全車禁菸 🚯 禁食 🤮 嘔吐加收3000、後車廂可放 2 只 28 吋大行李、提供手機充電線..." class="driver-input w-full p-2.5 rounded-xl leading-relaxed resize-none !text-xs"></textarea>
             </div>
 
             <!-- 常用快捷標籤 (點擊直接追加至備註區) -->
             <div>
               <div class="flex items-center justify-between mb-1.5">
-                <span class="text-[10px] font-extrabold text-slate-600">⚡ 常用快捷標籤 (點擊直接追加)：</span>
-                <button type="button" id="btn-clear-notes" class="text-[10px] text-rose-500 hover:text-rose-600 font-bold transition">清空重寫</button>
+                <span class="text-[10px] font-extrabold text-[#A1A1AA]">⚡ 常用快捷標籤 (點擊直接追加)：</span>
+                <button type="button" id="btn-clear-notes" class="text-[10px] text-rose-400 hover:text-rose-300 font-bold transition">清空重寫</button>
               </div>
               <div class="flex flex-wrap gap-1.5">
-                <button type="button" class="quick-note-tag text-[11px] px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-amber-100 hover:border-amber-300 text-slate-700 font-medium transition active:scale-95 shadow-2xs" data-tag="🚭 全車禁菸">🚭 全車禁菸</button>
-                <button type="button" class="quick-note-tag text-[11px] px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-amber-100 hover:border-amber-300 text-slate-700 font-medium transition active:scale-95 shadow-2xs" data-tag="🚯 車內禁食">🚯 車內禁食</button>
-                <button type="button" class="quick-note-tag text-[11px] px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-amber-100 hover:border-amber-300 text-slate-700 font-medium transition active:scale-95 shadow-2xs" data-tag="🤮 嘔吐加收3000">🤮 嘔吐加收3000</button>
-                <button type="button" class="quick-note-tag text-[11px] px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-amber-100 hover:border-amber-300 text-slate-700 font-medium transition active:scale-95 shadow-2xs" data-tag="🐾 寵物友善車 (需推車/提籠)">🐾 寵物友善</button>
-                <button type="button" class="quick-note-tag text-[11px] px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-amber-100 hover:border-amber-300 text-slate-700 font-medium transition active:scale-95 shadow-2xs" data-tag="🧳 後車廂空間大 (可載大行李)">🧳 後車廂空間大</button>
-                <button type="button" class="quick-note-tag text-[11px] px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-amber-100 hover:border-amber-300 text-slate-700 font-medium transition active:scale-95 shadow-2xs" data-tag="⚡ 備有手機充電線 (Type-C / Lightning)">⚡ 手機充電</button>
-                <button type="button" class="quick-note-tag text-[11px] px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-amber-100 hover:border-amber-300 text-slate-700 font-medium transition active:scale-95 shadow-2xs" data-tag="❄️ 冷氣適中可調整">❄️ 冷氣可調</button>
-                <button type="button" class="quick-note-tag text-[11px] px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-amber-100 hover:border-amber-300 text-slate-700 font-medium transition active:scale-95 shadow-2xs" data-tag="👶 可配合兒童安全座椅">👶 兒童座椅</button>
-                <button type="button" class="quick-note-tag text-[11px] px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-amber-100 hover:border-amber-300 text-slate-700 font-medium transition active:scale-95 shadow-2xs" data-tag="🧹 車內定期清消殺菌">🧹 定期消毒</button>
+                <button type="button" class="quick-note-tag text-[11px] px-2.5 py-1 rounded-lg bg-[#1E1E24] border border-[#2F2F3A] hover:bg-amber-500/20 hover:border-amber-400/40 text-[#E4E4E7] font-medium transition active:scale-95" data-tag="🚭 全車禁菸">🚭 全車禁菸</button>
+                <button type="button" class="quick-note-tag text-[11px] px-2.5 py-1 rounded-lg bg-[#1E1E24] border border-[#2F2F3A] hover:bg-amber-500/20 hover:border-amber-400/40 text-[#E4E4E7] font-medium transition active:scale-95" data-tag="🚯 車內禁食">🚯 車內禁食</button>
+                <button type="button" class="quick-note-tag text-[11px] px-2.5 py-1 rounded-lg bg-[#1E1E24] border border-[#2F2F3A] hover:bg-amber-500/20 hover:border-amber-400/40 text-[#E4E4E7] font-medium transition active:scale-95" data-tag="🤮 嘔吐加收3000">🤮 嘔吐加收3000</button>
+                <button type="button" class="quick-note-tag text-[11px] px-2.5 py-1 rounded-lg bg-[#1E1E24] border border-[#2F2F3A] hover:bg-amber-500/20 hover:border-amber-400/40 text-[#E4E4E7] font-medium transition active:scale-95" data-tag="🐾 寵物友善車 (需推車/提籠)">🐾 寵物友善</button>
+                <button type="button" class="quick-note-tag text-[11px] px-2.5 py-1 rounded-lg bg-[#1E1E24] border border-[#2F2F3A] hover:bg-amber-500/20 hover:border-amber-400/40 text-[#E4E4E7] font-medium transition active:scale-95" data-tag="🧳 後車廂空間大 (可載大行李)">🧳 後車廂空間大</button>
+                <button type="button" class="quick-note-tag text-[11px] px-2.5 py-1 rounded-lg bg-[#1E1E24] border border-[#2F2F3A] hover:bg-amber-500/20 hover:border-amber-400/40 text-[#E4E4E7] font-medium transition active:scale-95" data-tag="⚡ 備有手機充電線 (Type-C / Lightning)">⚡ 手機充電</button>
+                <button type="button" class="quick-note-tag text-[11px] px-2.5 py-1 rounded-lg bg-[#1E1E24] border border-[#2F2F3A] hover:bg-amber-500/20 hover:border-amber-400/40 text-[#E4E4E7] font-medium transition active:scale-95" data-tag="❄️ 冷氣適中可調整">❄️ 冷氣可調</button>
+                <button type="button" class="quick-note-tag text-[11px] px-2.5 py-1 rounded-lg bg-[#1E1E24] border border-[#2F2F3A] hover:bg-amber-500/20 hover:border-amber-400/40 text-[#E4E4E7] font-medium transition active:scale-95" data-tag="👶 可配合兒童安全座椅">👶 兒童座椅</button>
+                <button type="button" class="quick-note-tag text-[11px] px-2.5 py-1 rounded-lg bg-[#1E1E24] border border-[#2F2F3A] hover:bg-amber-500/20 hover:border-amber-400/40 text-[#E4E4E7] font-medium transition active:scale-95" data-tag="🧹 車內定期清消殺菌">🧹 定期消毒</button>
               </div>
             </div>
           </div>
 
-          <button type="submit" class="w-full py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs shadow-md transition flex items-center justify-center gap-1.5 active:scale-98">
-            <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+          <button type="submit" class="driver-btn-primary w-full py-3 text-xs flex items-center justify-center gap-1.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
             <span>儲存並更新車卡資料</span>
           </button>
-          <p id="profile-save-status" class="hidden text-center text-xs font-bold text-emerald-600"></p>
+          <p id="profile-save-status" class="hidden text-center text-xs font-bold text-[#C7FF2E]"></p>
         </form>
       </div>
 
       <!-- Tab Content 2: History Orders (含 Dashboard 項目) -->
       <div id="tab-content-history" class="hidden flex-1 p-4 overflow-y-auto space-y-3.5 custom-scrollbar">
-        <!-- 3 個 Dashboard 項目 (從首頁移至此處) -->
+        <!-- 3 個 Dashboard 項目 -->
         <div class="grid grid-cols-3 gap-2">
-          <div class="p-3 rounded-2xl bg-emerald-50 border border-emerald-200/80 text-center space-y-0.5 shadow-sm">
+          <div class="p-3 rounded-2xl bg-[#16161A] border border-[#2A2A32] text-center space-y-0.5 shadow-sm">
             <span class="text-base">📍</span>
-            <p class="text-[10px] font-bold text-slate-500">雷達範圍</p>
-            <p class="text-xs font-black text-emerald-800">1.5 km</p>
+            <p class="text-[10px] font-bold text-[#A1A1AA]">雷達範圍</p>
+            <p class="text-xs font-black text-[#C7FF2E]">1.5 km</p>
           </div>
-          <div class="p-3 rounded-2xl bg-sky-50 border border-sky-200/80 text-center space-y-0.5 shadow-sm">
+          <div class="p-3 rounded-2xl bg-[#16161A] border border-[#2A2A32] text-center space-y-0.5 shadow-sm">
             <span class="text-base">⏱️</span>
-            <p class="text-[10px] font-bold text-slate-500">均達車程</p>
-            <p id="dash-eta-avg" class="text-xs font-black text-sky-800">5-8m</p>
+            <p class="text-[10px] font-bold text-[#A1A1AA]">均達車程</p>
+            <p id="dash-eta-avg" class="text-xs font-black text-sky-300">5-8m</p>
           </div>
-          <div class="p-3 rounded-2xl bg-rose-50 border border-rose-200/80 text-center space-y-0.5 shadow-sm">
+          <div class="p-3 rounded-2xl bg-[#16161A] border border-[#2A2A32] text-center space-y-0.5 shadow-sm">
             <span class="text-base">🔥</span>
-            <p class="text-[10px] font-bold text-slate-500">歷史接單</p>
-            <p id="dash-total-orders" class="text-xs font-black text-rose-800">0 單</p>
+            <p class="text-[10px] font-bold text-[#A1A1AA]">歷史接單</p>
+            <p id="dash-total-orders" class="text-xs font-black text-amber-300">0 單</p>
           </div>
         </div>
 
-        <div class="pt-2 border-t border-slate-200">
-          <h5 class="font-extrabold text-xs text-slate-800 mb-2.5 flex items-center justify-between">
+        <div class="pt-2 border-t border-[#2A2A32]">
+          <h5 class="font-extrabold text-xs text-[#F3F4F6] mb-2.5 flex items-center justify-between">
             <span>近期完成行程紀錄</span>
-            <span id="drawer-history-total-badge" class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-bold">0 筆</span>
+            <span id="drawer-history-total-badge" class="px-2 py-0.5 rounded-full bg-[#C7FF2E]/15 border border-[#C7FF2E]/35 text-[#C7FF2E] text-[10px] font-bold">0 筆</span>
           </h5>
           <div id="drawer-history-orders-list" class="space-y-2.5 text-xs">
-            <p class="text-slate-400 text-center py-8">載入歷史紀錄中...</p>
+            <p class="text-[#A1A1AA] text-center py-8">載入歷史紀錄中...</p>
           </div>
         </div>
       </div>
 
       <!-- Tab Content 3: 常客管理 (固定上下車地點、固定金額、固定路線) -->
       <div id="tab-content-regular-customers" class="hidden flex-1 p-4 overflow-y-auto space-y-4 custom-scrollbar">
-        <div class="p-3 rounded-2xl bg-indigo-50 border border-indigo-200/80 space-y-1">
+        <div class="p-3.5 rounded-2xl bg-indigo-500/12 border border-indigo-400/30 space-y-1">
           <div class="flex items-center justify-between">
-            <h4 class="text-xs font-extrabold text-indigo-900 flex items-center gap-1">
+            <h4 class="text-xs font-extrabold text-indigo-300 flex items-center gap-1">
               <span>⭐</span>
               <span>常客固定路線與固定金額管理</span>
             </h4>
-            <a href="/admin" class="text-[11px] font-bold text-indigo-600 hover:underline">開啟獨立後台 ↗</a>
+            <a href="/admin" class="text-[11px] font-bold text-[#C7FF2E] hover:underline">開啟獨立後台 ↗</a>
           </div>
-          <p class="text-[11px] text-indigo-700 leading-relaxed">
+          <p class="text-[11px] text-[#D4D4D8] leading-relaxed">
             當客人叫車時系統會自動比對上車與下車地點：若上下車地點皆與設定相符，即套用固定金額與固定路線；若有任一不符合，則以正常費率計算。
           </p>
         </div>
 
-        <form id="regular-customer-form" class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
+        <form id="regular-customer-form" class="p-3.5 rounded-2xl bg-[#16161A] border border-[#2A2A32] space-y-2.5 text-xs">
           <input type="hidden" id="reg-cust-edit-id" value="">
           <div class="grid grid-cols-2 gap-2">
             <div>
-              <label class="block font-bold text-slate-700 mb-1">客人稱呼 / 姓名 *</label>
-              <input id="reg-cust-name" type="text" required placeholder="例：王先生" class="w-full p-2 rounded-xl border border-slate-300 bg-white text-slate-900 outline-none focus:border-emerald-500">
+              <label class="block font-bold text-[#D4D4D8] mb-1">客人稱呼 / 姓名 *</label>
+              <input id="reg-cust-name" type="text" required placeholder="例：王先生" class="driver-input w-full p-2 rounded-xl !text-xs">
             </div>
             <div>
-              <label class="block font-bold text-slate-700 mb-1">客人 LINE ID (選填)</label>
-              <input id="reg-cust-line-id" type="text" placeholder="未填則不限特定ID" class="w-full p-2 rounded-xl border border-slate-300 bg-white text-slate-900 font-mono text-[11px] outline-none focus:border-emerald-500">
+              <label class="block font-bold text-[#D4D4D8] mb-1">客人 LINE ID (選填)</label>
+              <input id="reg-cust-line-id" type="text" placeholder="未填則不限特定ID" class="driver-input w-full p-2 rounded-xl font-mono !text-[11px]">
             </div>
           </div>
 
           <div>
-            <label class="block font-bold text-slate-700 mb-1">🟢 固定上車地點 *</label>
-            <input id="reg-cust-pickup" type="text" required placeholder="例：迪化街水門" class="w-full p-2 rounded-xl border border-slate-300 bg-white text-slate-900 outline-none focus:border-emerald-500">
+            <label class="block font-bold text-[#D4D4D8] mb-1">上車地點 *</label>
+            <input id="reg-cust-pickup" type="text" required placeholder="例：迪化街水門" class="driver-input w-full p-2 rounded-xl !text-xs">
           </div>
 
           <div>
-            <label class="block font-bold text-slate-700 mb-1">🔴 固定下車地點 *</label>
-            <input id="reg-cust-dropoff" type="text" required placeholder="例：南港展覽館" class="w-full p-2 rounded-xl border border-slate-300 bg-white text-slate-900 outline-none focus:border-emerald-500">
+            <label class="block font-bold text-[#D4D4D8] mb-1">下車地點 *</label>
+            <input id="reg-cust-dropoff" type="text" required placeholder="例：南港展覽館" class="driver-input w-full p-2 rounded-xl !text-xs">
           </div>
 
           <div class="grid grid-cols-2 gap-2">
             <div>
-              <label class="block font-bold text-slate-700 mb-1">💰 固定金額 (NT$) *</label>
-              <input id="reg-cust-fare" type="number" min="1" required placeholder="例：300" class="w-full p-2 rounded-xl border border-slate-300 bg-white text-slate-900 font-bold outline-none focus:border-emerald-500">
+              <label class="block font-bold text-[#D4D4D8] mb-1">💰 固定金額 (NT$) *</label>
+              <input id="reg-cust-fare" type="number" min="1" required placeholder="例：300" class="driver-input w-full p-2 rounded-xl !text-xs font-bold">
             </div>
             <div>
-              <label class="block font-bold text-slate-700 mb-1">🛣️ 固定路線 / 指定路線</label>
-              <input id="reg-cust-route" type="text" placeholder="例：走市民高架" class="w-full p-2 rounded-xl border border-slate-300 bg-white text-slate-900 outline-none focus:border-emerald-500">
+              <label class="block font-bold text-[#D4D4D8] mb-1">🛣️ 固定路線 / 指定路線</label>
+              <input id="reg-cust-route" type="text" placeholder="例：走市民高架" class="driver-input w-full p-2 rounded-xl !text-xs">
             </div>
           </div>
 
           <div class="flex gap-2 pt-1">
-            <button type="submit" id="btn-save-reg-cust" class="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold shadow-sm transition">
+            <button type="submit" id="btn-save-reg-cust" class="flex-1 py-2.5 rounded-xl bg-[#C7FF2E] hover:bg-[#B8F020] text-[#0F0F0F] font-black shadow-sm transition">
               ➕ 新增常客設定
             </button>
-            <button type="button" id="btn-cancel-edit-reg-cust" class="hidden px-3 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold transition">
+            <button type="button" id="btn-cancel-edit-reg-cust" class="hidden px-3 py-2.5 rounded-xl bg-[#24242C] hover:bg-[#2E2E38] text-[#D4D4D8] font-bold transition">
               取消編輯
             </button>
           </div>
-          <p id="reg-cust-save-status" class="hidden text-center text-[11px] font-bold text-emerald-600"></p>
+          <p id="reg-cust-save-status" class="hidden text-center text-[11px] font-bold text-[#C7FF2E]"></p>
         </form>
 
         <div class="pt-1">
           <div class="flex items-center justify-between mb-2">
-            <h5 class="font-extrabold text-xs text-slate-800">已設定常客清單</h5>
-            <span id="reg-cust-count-badge" class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-bold">0 筆</span>
+            <h5 class="font-extrabold text-xs text-[#F3F4F6]">已設定常客清單</h5>
+            <span id="reg-cust-count-badge" class="px-2 py-0.5 rounded-full bg-[#C7FF2E]/15 border border-[#C7FF2E]/35 text-[#C7FF2E] text-[10px] font-bold">0 筆</span>
           </div>
           <div id="regular-customers-list" class="space-y-2.5 text-xs">
-            <p class="text-slate-400 text-center py-6">載入常客清單中...</p>
+            <p class="text-[#A1A1AA] text-center py-6">載入常客清單中...</p>
           </div>
         </div>
       </div>
@@ -1320,55 +1313,55 @@
     </div>
 
     <!-- ==============================================================
-         7. Driver Lookup / Login Modal (車牌或電話快速登入)
+         7. Driver Lookup / Login Modal (車牌或電話快速登入 — Unified Dark)
          ============================================================== -->
-    <div id="driver-lookup-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div class="bg-white rounded-3xl p-6 max-w-xs w-full shadow-2xl text-center space-y-4">
-        <div class="w-14 h-14 rounded-full bg-amber-100 text-amber-700 mx-auto flex items-center justify-center text-2xl">
+    <div id="driver-lookup-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="driver-card rounded-3xl p-6 max-w-xs w-full text-center space-y-4">
+        <div class="w-14 h-14 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-300 mx-auto flex items-center justify-center text-2xl">
           🔑
         </div>
         <div>
-          <h4 class="font-extrabold text-lg text-slate-900">司機身分快速登入</h4>
-          <p id="lookup-modal-hint" class="text-xs text-slate-500 mt-1 leading-relaxed">
-            請輸入先前登記過的<strong>車牌號碼</strong>（例：TDC-8888）或<strong>電話號碼</strong>，系統將自動載入您的資料！
+          <h4 class="font-extrabold text-lg text-[#F3F4F6]">司機身分快速登入</h4>
+          <p id="lookup-modal-hint" class="text-xs text-[#A1A1AA] mt-1 leading-relaxed">
+            請輸入先前登記過的<strong class="text-[#F3F4F6]">車牌號碼</strong>（例：TDC-8888）或<strong class="text-[#F3F4F6]">電話號碼</strong>，系統將自動載入您的資料！
           </p>
         </div>
         <div class="space-y-2">
-          <input id="input-lookup-query" type="text" placeholder="例：TDC-8888 或 0912345678" class="w-full p-3 rounded-xl border border-slate-300 text-center text-sm font-bold uppercase tracking-wider focus:border-emerald-500 outline-none">
-          <p id="lookup-modal-error" class="hidden text-xs text-rose-500 font-bold"></p>
+          <input id="input-lookup-query" type="text" placeholder="例：TDC-8888 或 0912345678" class="driver-input w-full p-3 rounded-xl text-center font-bold uppercase tracking-wider">
+          <p id="lookup-modal-error" class="hidden text-xs text-rose-400 font-bold"></p>
         </div>
-        <div class="grid grid-cols-2 gap-2 pt-1">
-          <button id="btn-cancel-lookup" type="button" class="py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs hover:bg-slate-200">
+        <div class="grid grid-cols-2 gap-2.5 pt-1">
+          <button id="btn-cancel-lookup" type="button" class="driver-btn-secondary py-2.5 text-xs">
             取消
           </button>
-          <button id="btn-confirm-lookup" type="button" class="py-2.5 rounded-xl bg-slate-900 text-white font-extrabold text-xs hover:bg-slate-800">
+          <button id="btn-confirm-lookup" type="button" class="driver-btn-primary py-2.5 text-xs">
             立即登入
           </button>
         </div>
-        <div class="pt-2 border-t border-slate-100 text-[11px] text-slate-400">
+        <div class="pt-2 border-t border-[#2A2A32] text-[11px] text-[#71717A]">
           💡 若在 LINE 官方帳號內點擊圖文選單開啟，將自動以 LINE 身分登入。
         </div>
       </div>
     </div>
 
     <!-- ==============================================================
-         8. Dispatch Phone Modal (中控代撥電話提示視窗)
+         8. Dispatch Phone Modal (中控代撥電話提示視窗 — Unified Dark)
          ============================================================== -->
-    <div id="phone-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div class="bg-white rounded-3xl p-6 max-w-xs w-full shadow-2xl text-center space-y-4">
-        <div class="w-14 h-14 rounded-full bg-emerald-100 text-emerald-600 mx-auto flex items-center justify-center text-2xl">
+    <div id="phone-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="driver-card rounded-3xl p-6 max-w-xs w-full text-center space-y-4">
+        <div class="w-14 h-14 rounded-full bg-[#C7FF2E]/15 border border-[#C7FF2E]/40 text-[#C7FF2E] mx-auto flex items-center justify-center text-2xl">
           📞
         </div>
         <div>
-          <h4 class="font-extrabold text-lg text-slate-900">中控專線代撥</h4>
-          <p class="text-xs text-slate-500 mt-1">如需與乘客通話，將由派單中控協助轉接</p>
-          <p id="modal-phone-num" class="text-base font-black text-emerald-600 mt-2">02-23456789</p>
+          <h4 class="font-extrabold text-lg text-[#F3F4F6]">中控專線代撥</h4>
+          <p class="text-xs text-[#A1A1AA] mt-1">如需與乘客通話，將由派單中控協助轉接</p>
+          <p id="modal-phone-num" class="text-lg font-black text-[#C7FF2E] mt-2">02-23456789</p>
         </div>
-        <div class="grid grid-cols-2 gap-2 pt-1">
-          <button id="btn-cancel-phone-modal" type="button" class="py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs hover:bg-slate-200">
+        <div class="grid grid-cols-2 gap-2.5 pt-1">
+          <button id="btn-cancel-phone-modal" type="button" class="driver-btn-secondary py-2.5 text-xs">
             取消
           </button>
-          <a id="btn-confirm-phone-modal" href="tel:0223456789" class="py-2.5 rounded-xl bg-emerald-600 text-white font-bold text-xs hover:bg-emerald-500">
+          <a id="btn-confirm-phone-modal" href="tel:0223456789" class="driver-btn-primary py-2.5 text-xs flex items-center justify-center">
             立即撥號
           </a>
         </div>
@@ -1376,31 +1369,31 @@
     </div>
 
     <!-- ==============================================================
-         9. Destination Input Modal (客上後若乘客未填下車地點，彈出輸入框請司機輸入)
+         9. Destination Input Modal (補填下車地點 — Unified Dark)
          ============================================================== -->
-    <div id="dropoff-input-modal" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 transition-opacity">
-      <div class="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-slate-200 space-y-4">
+    <div id="dropoff-input-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 transition-opacity">
+      <div class="driver-card rounded-3xl p-6 max-w-sm w-full space-y-4">
         <div class="flex items-center gap-3">
-          <div class="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center text-2xl font-bold shrink-0">
+          <div class="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-amber-300 flex items-center justify-center text-2xl font-bold shrink-0">
             🏁
           </div>
           <div>
-            <h3 class="text-base font-extrabold text-slate-900 tracking-tight">請輸入乘客下車地點</h3>
-            <p class="text-xs text-slate-500">乘客未填寫目的地，請手動輸入以啟動全螢幕路徑導航</p>
+            <h3 class="text-base font-extrabold text-[#F3F4F6] tracking-tight">請輸入乘客下車地點</h3>
+            <p class="text-xs text-[#A1A1AA]">乘客未填寫目的地，請手動輸入以啟動全螢幕路徑導航</p>
           </div>
         </div>
 
         <div class="space-y-1.5">
-          <label for="input-manual-dropoff" class="block text-xs font-bold text-slate-700">目的地 / 地址</label>
-          <input id="input-manual-dropoff" type="text" placeholder="例如：台北車站、板橋大遠百、信義路五段..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-slate-900 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-inner" />
-          <p id="dropoff-modal-error" class="hidden text-xs text-rose-500 font-bold mt-1"></p>
+          <label for="input-manual-dropoff" class="block text-xs font-bold text-[#D4D4D8]">目的地 / 地址</label>
+          <input id="input-manual-dropoff" type="text" placeholder="例如：台北車站、板橋大遠百、信義路五段..." class="driver-input w-full px-3.5 py-3 rounded-xl font-semibold" />
+          <p id="dropoff-modal-error" class="hidden text-xs text-rose-400 font-bold mt-1"></p>
         </div>
 
-        <div class="grid grid-cols-2 gap-2 pt-1">
-          <button id="btn-cancel-dropoff-modal" type="button" class="w-full py-2.5 rounded-xl border border-slate-300 text-slate-600 text-xs font-bold hover:bg-slate-50 transition active:scale-95">
+        <div class="grid grid-cols-2 gap-2.5 pt-1">
+          <button id="btn-cancel-dropoff-modal" type="button" class="driver-btn-secondary w-full py-2.5 text-xs">
             取消
           </button>
-          <button id="btn-confirm-dropoff-modal" type="button" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black shadow-md transition active:scale-95 flex items-center justify-center gap-1">
+          <button id="btn-confirm-dropoff-modal" type="button" class="driver-btn-primary w-full py-2.5 text-xs flex items-center justify-center gap-1">
             <span>確認並進入導航</span>
           </button>
         </div>

@@ -108,41 +108,41 @@ function updateCompensationPointsUi(points) {
   if (driverCompensationPoints > 0) {
     checkboxEl.disabled = false;
     if (sectionEl) {
-      sectionEl.className = 'p-3.5 rounded-xl bg-amber-50/90 border border-amber-300 transition-all space-y-2 shadow-xs';
+      sectionEl.className = 'p-3.5 rounded-2xl bg-amber-500/12 border border-amber-400/40 transition-all space-y-2';
     }
     if (badgeEl) {
       badgeEl.textContent = `目前可用：${driverCompensationPoints} 點`;
-      badgeEl.className = 'px-2.5 py-0.5 rounded-full bg-amber-500 text-white text-[11px] font-extrabold shadow-xs';
+      badgeEl.className = 'px-2.5 py-0.5 rounded-full bg-amber-400 text-[#0F0F0F] text-[11px] font-black';
     }
     if (labelEl) {
-      labelEl.className = 'flex items-start gap-2.5 p-2.5 rounded-lg bg-white border border-amber-300 hover:border-amber-500 cursor-pointer transition select-none shadow-2xs';
+      labelEl.className = 'flex items-start gap-2.5 p-3 rounded-xl bg-[#16161A] border border-amber-400/40 hover:border-amber-300 cursor-pointer transition select-none';
     }
     if (titleEl) {
-      titleEl.className = 'font-extrabold text-amber-950 block';
+      titleEl.className = 'font-extrabold text-amber-200 block';
     }
     if (descEl) {
       descEl.textContent = '✨ 勾選後按接單當下即刻結單指派，不用再等 30 秒規則！';
-      descEl.className = 'text-[11px] text-amber-700 font-medium block mt-0.5';
+      descEl.className = 'text-[11px] text-amber-300/90 font-medium block mt-0.5';
     }
   } else {
     checkboxEl.checked = false;
     checkboxEl.disabled = true;
     if (sectionEl) {
-      sectionEl.className = 'p-3.5 rounded-xl bg-slate-50 border border-slate-200 transition-all space-y-2';
+      sectionEl.className = 'p-3.5 rounded-2xl bg-[#1A1A20] border border-[#2A2A32] transition-all space-y-2';
     }
     if (badgeEl) {
       badgeEl.textContent = '目前可用：0 點';
-      badgeEl.className = 'px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[11px] font-bold';
+      badgeEl.className = 'px-2.5 py-0.5 rounded-full bg-[#26262F] text-[#A1A1AA] text-[11px] font-bold';
     }
     if (labelEl) {
-      labelEl.className = 'flex items-start gap-2.5 p-2.5 rounded-lg bg-white border border-slate-200/80 opacity-60 cursor-not-allowed transition select-none';
+      labelEl.className = 'flex items-start gap-2.5 p-3 rounded-xl bg-[#141418] border border-[#2A2A32] opacity-60 cursor-not-allowed transition select-none';
     }
     if (titleEl) {
-      titleEl.className = 'font-bold text-slate-700 block';
+      titleEl.className = 'font-bold text-[#D4D4D8] block';
     }
     if (descEl) {
       descEl.textContent = '目前無可用點數（接單後若遇客人取消或未出現，系統將自動計點補發）';
-      descEl.className = 'text-[11px] text-slate-400 block mt-0.5';
+      descEl.className = 'text-[11px] text-[#71717A] block mt-0.5';
     }
   }
 }
@@ -165,10 +165,10 @@ function updateEtaDisplay() {
   if (sourceNoteEl) {
     if (hasRealGps) {
       sourceNoteEl.innerHTML = '🟢 由司機手機即時 GPS 定位測算導航時間';
-      sourceNoteEl.className = 'text-[11px] text-emerald-600 font-medium';
+      sourceNoteEl.className = 'text-[11px] text-[#C7FF2E]/90 font-medium';
     } else {
-      sourceNoteEl.innerHTML = '⚠️ 未取得手機即時 GPS（<button id="btn-retry-gps" type="button" class="underline font-bold text-amber-800">點此重新定位</button>）';
-      sourceNoteEl.className = 'text-[11px] text-amber-700 font-medium';
+      sourceNoteEl.innerHTML = '⚠️ 未取得手機即時 GPS（<button id="btn-retry-gps" type="button" class="underline font-bold text-amber-300">點此重新定位</button>）';
+      sourceNoteEl.className = 'text-[11px] text-amber-300 font-medium';
       document.getElementById('btn-retry-gps')?.addEventListener('click', (e) => {
         e.preventDefault();
         requestGpsLocation(true);
@@ -397,7 +397,7 @@ async function initBidLiff() {
       const etaMinsEl = document.getElementById('eta-mins');
       if (etaMinsEl) {
         etaMinsEl.textContent = reservationTimeStr;
-        etaMinsEl.className = 'text-xl sm:text-2xl font-black text-emerald-700';
+        etaMinsEl.className = 'text-xl sm:text-2xl font-black text-[#C7FF2E]';
       }
 
       const etaUnit = document.getElementById('eta-unit');
@@ -415,7 +415,7 @@ async function initBidLiff() {
       const btnConfirm = document.getElementById('btn-confirm-bid');
       if (btnConfirm) {
         btnConfirm.innerHTML = `
-          <span class="t-pro-btn-label text-white font-bold flex items-center justify-center gap-2">
+          <span class="t-pro-btn-label text-[#0F0F0F] font-black text-base flex items-center justify-center gap-2">
             <span>📅</span> <span id="btn-confirm-bid-text">確認接單（預約行程）</span>
           </span>
         `;
@@ -454,21 +454,21 @@ async function initBidLiff() {
         if (orderData.status === 'accepted') {
           alreadyNotice.innerHTML = isCurrentDriverWinner
             ? `
-            <div class="flex items-center justify-center gap-1.5 font-bold text-sm text-emerald-800">
+            <div class="flex items-center justify-center gap-1.5 font-bold text-sm text-[#C7FF2E]">
               <span>🎉</span> 恭喜！您已成功承接此筆訂單
             </div>
-            <p class="text-xs text-slate-600 leading-relaxed mt-1 mb-3">
+            <p class="text-xs text-[#D4D4D8] leading-relaxed mt-1 mb-3">
               詳細接單任務資訊已同步至您的 1:1 官方帳號，請點擊下方按鈕前往查看與回報。
             </p>
-            <a href="${currentOaUrl}" class="inline-block w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition">
+            <a href="${currentOaUrl}" class="inline-block w-full py-3 px-4 rounded-xl bg-[#C7FF2E] hover:bg-[#B8F020] text-[#0F0F0F] font-black text-xs transition">
               💬 開啟 1:1 OA 查看訂單與回報
             </a>
           `
             : `
-            <div class="flex items-center justify-center gap-1.5 font-bold text-sm text-slate-800">
+            <div class="flex items-center justify-center gap-1.5 font-bold text-sm text-[#F3F4F6]">
               <span>✅</span> 此訂單已指派中單司機
             </div>
-            <p class="text-xs text-slate-600 leading-relaxed mt-1">
+            <p class="text-xs text-[#A1A1AA] leading-relaxed mt-1">
               本趟行程派單已圓滿結單，已由其他司機前往接送。感謝您的關注！
             </p>
           `;
@@ -518,7 +518,7 @@ function requestGpsLocation(isUserAction = false) {
 
   const sourceNoteEl = document.getElementById('eta-source-note');
   if (isUserAction && sourceNoteEl) {
-    sourceNoteEl.innerHTML = '<span class="text-emerald-700 font-semibold animate-pulse">🔄 正在重新讀取精確 GPS 中...</span>';
+    sourceNoteEl.innerHTML = '<span class="text-[#C7FF2E] font-semibold animate-pulse">🔄 正在重新讀取精確 GPS 中...</span>';
   }
 
   navigator.geolocation.getCurrentPosition(
@@ -608,7 +608,7 @@ document.getElementById('btn-confirm-bid')?.addEventListener('click', async () =
   }
 
   const statusBox = document.getElementById('status-box');
-  statusBox.className = 'mt-4 p-3.5 rounded-xl text-xs font-medium text-center bg-amber-50 text-amber-800 border border-amber-200';
+  statusBox.className = 'mt-4 p-3.5 rounded-xl text-xs font-bold text-center bg-amber-500/15 text-amber-300 border border-amber-400/35';
   statusBox.textContent = useCompensationPoint ? '⚡ 正在使用補單點數立即結單指派中...' : '接單意願送出中...';
   statusBox.classList.remove('hidden');
 
@@ -702,7 +702,7 @@ document.getElementById('btn-confirm-bid')?.addEventListener('click', async () =
       confirmBtn.disabled = false;
       confirmBtn.classList.remove('opacity-60', 'cursor-not-allowed');
     }
-    statusBox.className = 'mt-4 p-3.5 rounded-xl text-xs font-medium text-center bg-red-50 text-red-600 border border-red-200';
+    statusBox.className = 'mt-4 p-3.5 rounded-xl text-xs font-bold text-center bg-rose-500/15 text-rose-300 border border-rose-400/35';
     statusBox.innerHTML = `<strong>❌ 接單失敗</strong><br>${err.message}`;
   }
 });
@@ -711,9 +711,9 @@ function showError(msg) {
   const locatingEl = document.getElementById('locating-state');
   if (locatingEl) {
     locatingEl.innerHTML = `
-      <div class="text-red-500 font-bold text-sm mb-1">⚠️ 無法載入接單資訊</div>
-      <p class="text-xs text-slate-500">${msg}</p>
-      <button onclick="closeLiffWindow();" class="mt-4 px-4 py-2 bg-slate-900 text-white rounded-lg text-xs">返回 LINE</button>
+      <div class="text-rose-400 font-bold text-sm mb-1">⚠️ 無法載入接單資訊</div>
+      <p class="text-xs text-[#A1A1AA]">${msg}</p>
+      <button onclick="closeLiffWindow();" class="mt-4 px-5 py-2.5 bg-[#24242C] hover:bg-[#2E2E38] border border-[#383844] text-[#F3F4F6] font-bold rounded-xl text-xs">返回 LINE</button>
     `;
   }
 }
