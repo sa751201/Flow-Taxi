@@ -17,16 +17,28 @@ async function initShortTripLiff() {
     const config = await configRes.json();
     const liffId = config.liffId;
 
+    const cachedId = localStorage.getItem('flow_taxi_driver_id');
+    const webDriverId = cachedId && cachedId !== 'driver_guest' ? cachedId : null;
+
     if (liffId && typeof liff !== 'undefined') {
-      await liff.init({ liffId });
-      if (!liff.isLoggedIn()) {
+      try {
+        await liff.init({ liffId });
+      } catch (liffInitErr) {
+        console.warn('[Short Trip LIFF] liff.init 跳過:', liffInitErr);
+      }
+      if (typeof liff !== 'undefined' && liff.isLoggedIn && liff.isLoggedIn()) {
+        const profile = await liff.getProfile();
+        currentUserId = profile.userId;
+      } else if (webDriverId) {
+        currentUserId = webDriverId;
+      } else if (typeof liff !== 'undefined' && liff.isInClient && liff.isInClient()) {
         liff.login();
         return;
+      } else {
+        currentUserId = 'WEB_DRIVER_' + Date.now();
       }
-      const profile = await liff.getProfile();
-      currentUserId = profile.userId;
     } else {
-      currentUserId = 'DEV_DRIVER_' + Date.now();
+      currentUserId = webDriverId || ('DEV_DRIVER_' + Date.now());
     }
 
     const orderRes = await fetch(`/api/orders/${orderId}`);

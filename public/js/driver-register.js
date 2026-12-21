@@ -11,33 +11,46 @@ async function initLiff() {
     const config = await configRes.json();
     const liffId = config.liffId;
 
-    if (!liffId) {
-      console.warn('LIFF_ID 未設定，進入測試模式');
-      currentUserId = 'DEV_LOCAL_DRIVER_123';
+    const cachedId = localStorage.getItem('flow_taxi_driver_id');
+    const webDriverId = cachedId && cachedId !== 'driver_guest' ? cachedId : null;
+
+    if (!liffId || typeof liff === 'undefined') {
+      console.warn('LIFF_ID 未設定，進入網頁模式');
+      currentUserId = webDriverId || 'DEV_LOCAL_DRIVER_123';
+      checkExistingDriver(currentUserId);
       return;
     }
 
-    await liff.init({ liffId });
+    try {
+      await liff.init({ liffId });
+    } catch (initErr) {
+      console.warn('[Register LIFF] liff.init 跳過:', initErr);
+    }
 
-    if (!liff.isLoggedIn()) {
+    if (typeof liff !== 'undefined' && liff.isLoggedIn && liff.isLoggedIn()) {
+      const profile = await liff.getProfile();
+      currentLineProfile = profile;
+      currentUserId = profile.userId;
+      currentIdToken = liff.getIDToken();
+      localStorage.setItem('flow_taxi_driver_id', currentUserId);
+
+      console.log('[LIFF Init] 司機登入成功:', profile.displayName, profile.userId);
+
+      if (profile.pictureUrl && avatarEl) {
+        avatarEl.src = profile.pictureUrl;
+      }
+
+      const nameInput = document.getElementById('displayName');
+      if (!nameInput.value && profile.displayName) {
+        nameInput.value = profile.displayName;
+      }
+    } else if (webDriverId) {
+      currentUserId = webDriverId;
+    } else if (typeof liff !== 'undefined' && liff.isInClient && liff.isInClient()) {
       liff.login();
       return;
-    }
-
-    const profile = await liff.getProfile();
-    currentLineProfile = profile;
-    currentUserId = profile.userId;
-    currentIdToken = liff.getIDToken();
-
-    console.log('[LIFF Init] 司機登入成功:', profile.displayName, profile.userId);
-
-    if (profile.pictureUrl && avatarEl) {
-      avatarEl.src = profile.pictureUrl;
-    }
-
-    const nameInput = document.getElementById('displayName');
-    if (!nameInput.value && profile.displayName) {
-      nameInput.value = profile.displayName;
+    } else {
+      currentUserId = 'WEB_DRIVER_' + Math.random().toString(36).substring(2, 10);
     }
 
     checkExistingDriver(currentUserId);

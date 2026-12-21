@@ -191,10 +191,27 @@ async function initBidLiff() {
   const urlParams = new URLSearchParams(window.location.search);
   orderId = urlParams.get('orderId');
   const mode = urlParams.get('mode');
+  const source = urlParams.get('source');
 
   if (!orderId) {
     showError('未提供訂單編號，無法接單');
     return;
+  }
+
+  // 從瀏覽器快取讀取已登入之司機身分 (避免從網頁版進入時觸發 LINE OAuth 400 Bad Request)
+  function getCachedWebDriverId() {
+    const cachedId = localStorage.getItem('flow_taxi_driver_id');
+    if (cachedId && cachedId !== 'driver_guest') return cachedId;
+    try {
+      const raw = localStorage.getItem('flow_taxi_driver_profile');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.userId && parsed.userId !== 'driver_guest') {
+          return parsed.userId;
+        }
+      }
+    } catch (_) {}
+    return null;
   }
 
   try {
@@ -205,16 +222,36 @@ async function initBidLiff() {
       currentOaUrl = config.oaUrl;
     }
 
-    if (liffId && typeof liff !== 'undefined') {
-      await liff.init({ liffId });
-      if (!liff.isLoggedIn()) {
-        liff.login({ redirectUri: window.location.href });
+    const webDriverId = getCachedWebDriverId();
+
+    if (source === 'web' && webDriverId) {
+      // 網頁版已驗證司機直接沿用本地司機 ID，不觸發 liff.login() 避免 access.line.me 400 錯誤
+      currentUserId = webDriverId;
+    } else if (liffId && typeof liff !== 'undefined') {
+      try {
+        await liff.init({ liffId });
+      } catch (liffInitErr) {
+        console.warn('[Bid LIFF] liff.init 失敗，嘗試使用網頁版快取身分:', liffInitErr);
+      }
+
+      if (typeof liff !== 'undefined' && liff.isLoggedIn && liff.isLoggedIn()) {
+        const profile = await liff.getProfile();
+        currentUserId = profile.userId;
+        localStorage.setItem('flow_taxi_driver_id', currentUserId);
+      } else if (webDriverId) {
+        currentUserId = webDriverId;
+      } else if (typeof liff !== 'undefined' && liff.isInClient && liff.isInClient()) {
+        // 僅在 LINE App 內嵌 LIFF 且未登入時才執行 liff.login()（不帶可能不符 Endpoint URL 的自訂 redirectUri）
+        liff.login();
+        return;
+      } else {
+        // 外部網頁尚未登入司機身分：引導回司機端首頁使用車牌/電話登入，避免跳轉 access.line.me 報 400
+        alert('請先在司機端首頁使用「車牌或電話」登入司機身分後再接單！');
+        window.location.href = '/driver/app.html';
         return;
       }
-      const profile = await liff.getProfile();
-      currentUserId = profile.userId;
     } else {
-      currentUserId = localStorage.getItem('flow_taxi_driver_id') || ('DEV_DRIVER_' + Date.now());
+      currentUserId = webDriverId || ('DEV_DRIVER_' + Date.now());
     }
 
     // 取得訂單資訊（優先檢查該筆訂單是否已結單指派給特定駕駛）
@@ -639,7 +676,8 @@ document.getElementById('btn-confirm-bid')?.addEventListener('click', async () =
 
     // 需求 5: 如果是從網頁捷徑 (source=web) 進來的，接單按鈕按下去後回到主畫面（地圖＋清單）等待接單結果；若是 LINE 聊天室進入則維持關閉 LIFF
     const urlParams = new URLSearchParams(window.location.search);
-    const isWebSource = urlParams.get('source') === 'web' || !liff.isInClient();
+    const inLineClient = typeof liff !== 'undefined' && liff.isInClient && liff.isInClient();
+    const isWebSource = urlParams.get('source') === 'web' || !inLineClient;
 
     if (isWebSource) {
       if (isInstantWon) {

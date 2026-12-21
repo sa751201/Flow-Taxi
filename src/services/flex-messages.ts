@@ -880,7 +880,7 @@ export function createDriverAssignedFlexMessage(params: {
       contents: [
         {
           type: 'text',
-          text: 'MG&MD 優質司機',
+          text: '福露車隊派單系統',
           color: '#1e293b',
           size: 'lg',
           weight: 'bold',

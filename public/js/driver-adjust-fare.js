@@ -85,17 +85,28 @@ async function initAdjustFareLiff() {
     const configRes = await fetch('/api/config');
     const config = await configRes.json();
     const liffId = config.liffId;
+    const cachedId = localStorage.getItem('flow_taxi_driver_id');
+    const webDriverId = cachedId && cachedId !== 'driver_guest' ? cachedId : null;
 
     if (liffId && typeof liff !== 'undefined') {
-      await liff.init({ liffId });
-      if (!liff.isLoggedIn()) {
-        liff.login({ redirectUri: window.location.href });
-        return;
+      try {
+        await liff.init({ liffId });
+      } catch (liffInitErr) {
+        console.warn('[Adjust Fare LIFF] liff.init 跳過:', liffInitErr);
       }
-      const profile = await liff.getProfile();
-      currentUserId = profile.userId;
+      if (typeof liff !== 'undefined' && liff.isLoggedIn && liff.isLoggedIn()) {
+        const profile = await liff.getProfile();
+        currentUserId = profile.userId;
+      } else if (webDriverId) {
+        currentUserId = webDriverId;
+      } else if (typeof liff !== 'undefined' && liff.isInClient && liff.isInClient()) {
+        liff.login();
+        return;
+      } else {
+        currentUserId = 'WEB_DRIVER_' + Date.now();
+      }
     } else {
-      currentUserId = localStorage.getItem('flow_taxi_driver_id') || ('DEV_DRIVER_' + Date.now());
+      currentUserId = webDriverId || ('DEV_DRIVER_' + Date.now());
     }
 
     const orderRes = await fetch(`/api/orders/${orderId}`);
