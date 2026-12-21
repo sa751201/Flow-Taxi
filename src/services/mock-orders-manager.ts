@@ -1,6 +1,8 @@
 import { query } from '../db/index.js';
 import { memoryOrders, Order } from '../db/queries/orders.js';
 import { env } from '../config/env.js';
+import { getLineClient } from './line-client.js';
+import { createGroupDispatchOrderFlexMessage } from './flex-messages.js';
 
 export const MOCK_ORDER_TAG = '[MOCK_SIMULATION_TEST]';
 export const LEGACY_MOCK_TAG = '[MOCK_SIMULATION_20261112]';
@@ -238,7 +240,8 @@ export async function purgeMockOrders(force: boolean = true): Promise<number> {
       ord.note?.includes(MOCK_ORDER_TAG) ||
       ord.note?.includes(LEGACY_MOCK_TAG) ||
       id.startsWith('mock-261112-') ||
-      id.startsWith('mock-test-')
+      id.startsWith('mock-test-') ||
+      id.startsWith('mock-instant-')
     ) {
       memoryOrders.delete(id);
       count++;
@@ -249,7 +252,7 @@ export async function purgeMockOrders(force: boolean = true): Promise<number> {
   if (env.DATABASE_URL) {
     try {
       const res = await query(
-        "DELETE FROM orders WHERE note LIKE '%[MOCK_SIMULATION_20261112]%' OR note LIKE '%[MOCK_SIMULATION_TEST]%' OR id LIKE 'mock-261112-%' OR id LIKE 'mock-test-%' RETURNING id;"
+        "DELETE FROM orders WHERE note LIKE '%[MOCK_SIMULATION_20261112]%' OR note LIKE '%[MOCK_SIMULATION_TEST]%' OR id LIKE 'mock-261112-%' OR id LIKE 'mock-test-%' OR id LIKE 'mock-instant-%' RETURNING id;"
       );
       if (res.rowCount) count = Math.max(count, res.rowCount);
     } catch (e: any) {
@@ -259,6 +262,173 @@ export async function purgeMockOrders(force: boolean = true): Promise<number> {
 
   console.log(`[Mock Manager] 🧹 已成功清理 ${count} 筆模擬訂單！`);
   return count;
+}
+
+/**
+ * 模擬 3 筆全新即時單（寫入 DB + 記憶體，並立即推送 LINE 司機群組 Flex Message）
+ */
+export async function simulateThreeInstantOrders(pushToLine: boolean = true): Promise<{
+  orders: Array<{ id: string; pickup: string; dropoff: string | null; fare: number | null }>;
+  pushedToLine: boolean;
+}> {
+  const suffix = Date.now().toString().slice(-4);
+  const instantDefs: Array<MockOrderDefinition & { cleanNote?: string }> = [
+    {
+      id: `mock-instant-${suffix}-1`,
+      customer_id: 'mock_instant_cust_1',
+      service_type: 'city',
+      pickup_address: '台北101 (台北市信義區信義路五段7號大門)',
+      pickup_lat: 25.0339,
+      pickup_lng: 121.5644,
+      dropoff_address: '台北車站 (台北市中正區北平西路3號東三門)',
+      dropoff_lat: 25.0478,
+      dropoff_lng: 121.5170,
+      passenger_count: 2,
+      distance_km: 6.2,
+      fare: 250,
+      scheduled_time: null,
+      note: `⚡ 即時 · 大門車道口招手等候 ${MOCK_ORDER_TAG}`,
+      cleanNote: '大門車道口招手等候',
+    },
+    {
+      id: `mock-instant-${suffix}-2`,
+      customer_id: 'mock_instant_cust_2',
+      service_type: 'city',
+      pickup_address: '板橋區文化路一段188號',
+      pickup_lat: 25.0155,
+      pickup_lng: 121.4648,
+      dropoff_address: '西門町',
+      dropoff_lat: 25.0422,
+      dropoff_lng: 121.5080,
+      passenger_count: 3,
+      distance_km: 7.4,
+      fare: 280,
+      scheduled_time: null,
+      note: `⚡ 即時 · 全車禁菸 ${MOCK_ORDER_TAG}`,
+      cleanNote: '全車禁菸',
+    },
+    {
+      id: `mock-instant-${suffix}-3`,
+      customer_id: 'mock_instant_cust_3',
+      service_type: 'city',
+      pickup_address: '內湖高中 (台北市內湖區文德路218號校門口)',
+      pickup_lat: 25.0833,
+      pickup_lng: 121.5901,
+      dropoff_address: null,
+      passenger_count: 1,
+      distance_km: null,
+      fare: null,
+      scheduled_time: null,
+      note: `⚡ 即時 · 門口等候中，上車再告知目的地 ${MOCK_ORDER_TAG}`,
+      cleanNote: '門口等候中，上車再告知目的地',
+    },
+  ];
+
+  // 1. 寫入記憶體
+  for (const ord of instantDefs) {
+    memoryOrders.set(ord.id, {
+      id: ord.id,
+      customer_id: ord.customer_id,
+      service_type: ord.service_type,
+      pickup_address: ord.pickup_address,
+      pickup_lat: ord.pickup_lat,
+      pickup_lng: ord.pickup_lng,
+      dropoff_address: ord.dropoff_address || undefined,
+      dropoff_lat: ord.dropoff_lat,
+      dropoff_lng: ord.dropoff_lng,
+      passenger_count: ord.passenger_count,
+      distance_km: ord.distance_km || undefined,
+      fare: ord.fare || undefined,
+      scheduled_time: null,
+      note: ord.note,
+      status: 'dispatching',
+      created_at: new Date(),
+    });
+  }
+
+  // 2. 寫入 PostgreSQL
+  if (env.DATABASE_URL) {
+    try {
+      for (const ord of instantDefs) {
+        const sql = `
+          INSERT INTO orders (
+            id, customer_id, service_type, pickup_address, pickup_geog,
+            dropoff_address, dropoff_geog, passenger_count, distance_km, fare,
+            scheduled_time, note, status, created_at
+          ) VALUES (
+            $1, $2, $3, $4,
+            ST_SetSRID(ST_MakePoint($5, $6), 4326)::geography,
+            $7,
+            CASE WHEN $8::float IS NOT NULL AND $9::float IS NOT NULL THEN ST_SetSRID(ST_MakePoint($8, $9), 4326)::geography ELSE NULL END,
+            $10, $11, $12, NULL, $13, 'dispatching', NOW()
+          );
+        `;
+        await query(sql, [
+          ord.id,
+          ord.customer_id,
+          ord.service_type,
+          ord.pickup_address,
+          ord.pickup_lng,
+          ord.pickup_lat,
+          ord.dropoff_address,
+          ord.dropoff_lng ?? null,
+          ord.dropoff_lat ?? null,
+          ord.passenger_count,
+          ord.distance_km,
+          ord.fare,
+          ord.note,
+        ]);
+      }
+    } catch (e: any) {
+      console.warn('[Mock Manager] 寫入 3 筆模擬即時單至 DB 失敗:', e.message);
+    }
+  }
+
+  // 3. 推播 3 張即時單 Flex Message 至 LINE 司機群組
+  let pushedToLine = false;
+  if (pushToLine) {
+    const targetGroupId = env.DRIVER_GROUP_ID || 'C5179346ac8b2f3312cabe051ca818355';
+    if (targetGroupId) {
+      try {
+        const lineClient = getLineClient();
+        const flexMessages = instantDefs.map((ord) => {
+          const bidUrl = env.LIFF_ID
+            ? `https://liff.line.me/${env.LIFF_ID}/driver/bid?orderId=${ord.id}`
+            : `https://flow-taxi-production.up.railway.app/driver/bid?orderId=${ord.id}`;
+          return createGroupDispatchOrderFlexMessage({
+            orderId: ord.id,
+            pickupAddress: ord.pickup_address,
+            dropoffAddress: ord.dropoff_address,
+            passengerCount: ord.passenger_count,
+            isReservation: false,
+            serviceType: ord.service_type,
+            note: ord.cleanNote,
+            estimatedFare: ord.fare,
+            distanceKm: ord.distance_km ?? undefined,
+            bidUrl,
+          });
+        });
+        await lineClient.pushMessage({
+          to: targetGroupId,
+          messages: flexMessages,
+        });
+        pushedToLine = true;
+        console.log('[Mock Manager] ✅ 已將 3 筆模擬即時單推送至 LINE 司機群組！');
+      } catch (e: any) {
+        console.warn('[Mock Manager] 推送 3 筆模擬即時單至 LINE 失敗:', e.message);
+      }
+    }
+  }
+
+  return {
+    orders: instantDefs.map((o) => ({
+      id: o.id,
+      pickup: o.pickup_address,
+      dropoff: o.dropoff_address,
+      fare: o.fare,
+    })),
+    pushedToLine,
+  };
 }
 
 /**
