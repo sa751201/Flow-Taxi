@@ -129,10 +129,16 @@ describe('createGroupDispatchOrderFlexMessage', () => {
     const headerJson = JSON.stringify(bubble.header);
     const bodyJson = JSON.stringify(bubble.body);
 
-    // 類別與預約時間並列在 Header，不佔用 Body 備註空間
-    expect(headerJson).toContain('✈️ 機場預約單 (送機)');
-    expect(headerJson).toContain('12/20 18:00');
+    // 機場預約單為白色文字，預約時間獨立於下方放大顯示，不佔用 Body 備註空間
+    expect(headerJson).toContain('"text":"✈️ 機場預約單 (送機)","color":"#ffffff"');
+    expect(headerJson).toContain('"text":"🕒 12/20 18:00","color":"#ffffff","size":"xl","weight":"bold"');
     expect(bodyJson).not.toContain('⏰ 乘車時間：');
+
+    // 使用「上」「下」圓形標記取代紅綠點
+    expect(bodyJson).toContain('"text":"上"');
+    expect(bodyJson).toContain('"text":"下"');
+    expect(bodyJson).not.toContain('"text":"🟢"');
+    expect(bodyJson).not.toContain('"text":"🔴"');
 
     // 上下車地點拆分為粗體主地標 + 細體副地址
     expect(bodyJson).toContain('"text":"台北晶華酒店","color":"#0f172a","weight":"bold"');

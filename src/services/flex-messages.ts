@@ -461,10 +461,27 @@ export function createGroupDispatchOrderFlexMessage(params: {
       alignItems: 'flex-start',
       contents: [
         {
-          type: 'text',
-          text: '🟢',
-          size: 'sm',
+          type: 'box',
+          layout: 'vertical',
+          width: '24px',
+          height: '24px',
+          cornerRadius: '12px',
+          backgroundColor: '#dcfce7',
+          borderColor: '#16a34a',
+          borderWidth: '1px',
+          justifyContent: 'center',
+          alignItems: 'center',
           flex: 0,
+          contents: [
+            {
+              type: 'text',
+              text: '上',
+              color: '#15803d',
+              size: 'xs',
+              weight: 'bold',
+              align: 'center',
+            },
+          ],
         },
         {
           type: 'box',
@@ -481,10 +498,27 @@ export function createGroupDispatchOrderFlexMessage(params: {
       alignItems: 'flex-start',
       contents: [
         {
-          type: 'text',
-          text: '🔴',
-          size: 'sm',
+          type: 'box',
+          layout: 'vertical',
+          width: '24px',
+          height: '24px',
+          cornerRadius: '12px',
+          backgroundColor: '#f1f5f9',
+          borderColor: '#94a3b8',
+          borderWidth: '1px',
+          justifyContent: 'center',
+          alignItems: 'center',
           flex: 0,
+          contents: [
+            {
+              type: 'text',
+              text: '下',
+              color: '#475569',
+              size: 'xs',
+              weight: 'bold',
+              align: 'center',
+            },
+          ],
         },
         {
           type: 'box',
@@ -716,22 +750,59 @@ export function createGroupDispatchOrderFlexMessage(params: {
       ? '📅 預約單'
       : '⚡ 即時單';
 
-  const headerSpans: messagingApi.FlexSpan[] = [
+  const headerContents: messagingApi.FlexComponent[] = [
     {
-      type: 'span',
-      text: headerCategoryText,
-      color: isAirport ? '#fbbf24' : params.isReservation ? '#6ee7b7' : '#38bdf8',
-      weight: 'bold',
-      size: 'sm',
+      type: 'box',
+      layout: 'horizontal',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      spacing: 'sm',
+      contents: [
+        {
+          type: 'text',
+          text: headerCategoryText,
+          color: isAirport ? '#ffffff' : params.isReservation ? '#6ee7b7' : '#38bdf8',
+          weight: 'bold',
+          size: 'md',
+          wrap: true,
+          flex: 1,
+        },
+        {
+          type: 'text',
+          text: '30秒搶單中',
+          color: '#facc15',
+          size: 'xs',
+          weight: 'bold',
+          flex: 0,
+          align: 'end',
+        },
+      ],
     },
   ];
+
+  // 預約時間獨立放置於下方一行，字體放大加粗、清晰醒目
   if (compactTime) {
-    headerSpans.push({
-      type: 'span',
-      text: `  🕒 ${compactTime}`,
-      color: '#ffffff',
-      weight: 'bold',
-      size: 'sm',
+    headerContents.push({
+      type: 'box',
+      layout: 'horizontal',
+      margin: 'sm',
+      backgroundColor: '#022c22',
+      cornerRadius: 'md',
+      paddingAll: '8px',
+      paddingStart: '12px',
+      paddingEnd: '12px',
+      alignItems: 'center',
+      spacing: 'sm',
+      contents: [
+        {
+          type: 'text',
+          text: `🕒 ${compactTime}`,
+          color: '#ffffff',
+          size: 'xl',
+          weight: 'bold',
+          wrap: true,
+        },
+      ],
     });
   }
 
@@ -743,32 +814,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
       layout: 'vertical',
       backgroundColor: params.isReservation ? '#064e3b' : '#1e293b', // 預約單改為墨綠色 #064e3b，即時單為深藍色 #1e293b
       paddingAll: '16px',
-      contents: [
-        {
-          type: 'box',
-          layout: 'horizontal',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          spacing: 'sm',
-          contents: [
-            {
-              type: 'text',
-              wrap: true,
-              flex: 1,
-              contents: headerSpans,
-            },
-            {
-              type: 'text',
-              text: '30秒搶單中',
-              color: '#facc15',
-              size: 'xs',
-              weight: 'bold',
-              flex: 0,
-              align: 'end',
-            },
-          ],
-        },
-      ],
+      contents: headerContents,
     },
     body: {
       type: 'box',

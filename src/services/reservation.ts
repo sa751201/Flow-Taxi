@@ -151,18 +151,26 @@ export function parseScheduledTimeString(rawText?: string | null, referenceNow: 
 }
 
 /**
- * 格式化時間為易讀格式 (YYYY/MM/DD HH:mm)
+ * 格式化時間為易讀台灣時間格式 (YYYY/MM/DD HH:mm, UTC+8)
+ * 明確指定 Asia/Taipei 時區，避免 Railway 等 UTC 伺服器造成 8 小時時差
  */
 export function formatScheduledTime(dateInput: Date | string): string {
   const date = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
   if (isNaN(date.getTime())) return String(dateInput);
 
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  const h = String(date.getHours()).padStart(2, '0');
-  const min = String(date.getMinutes()).padStart(2, '0');
-  return `${y}/${m}/${d} ${h}:${min}`;
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Taipei',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+
+  const get = (type: string) => parts.find((p) => p.type === type)?.value || '00';
+  const h = get('hour') === '24' ? '00' : get('hour');
+  return `${get('year')}/${get('month')}/${get('day')} ${h}:${get('minute')}`;
 }
 
 /**
