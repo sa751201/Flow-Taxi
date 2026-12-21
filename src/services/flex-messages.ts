@@ -543,10 +543,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
         },
         {
           type: 'text',
-          text:
-            params.distanceKm && Number(params.distanceKm) > 0
-              ? `${params.passengerCount || 1} 人 · 全程約 ${Math.round(Number(params.distanceKm))} 公里`
-              : `${params.passengerCount || 1} 人`,
+          text: `${params.passengerCount || 1} 人`,
           color: '#0284c7',
           weight: 'bold',
           size: 'sm',
@@ -679,6 +676,25 @@ export function createGroupDispatchOrderFlexMessage(params: {
       ? `（${params.fareBreakdown}）`
       : '';
 
+    const fareSpans: messagingApi.FlexSpan[] = [
+      {
+        type: 'span',
+        text: `${fareText}${detailText}`,
+        color: '#b45309',
+        weight: 'bold',
+        size: 'sm',
+      },
+    ];
+    if (params.distanceKm && Number(params.distanceKm) > 0) {
+      fareSpans.push({
+        type: 'span',
+        text: `  · 全程約 ${Math.round(Number(params.distanceKm))} 公里`,
+        color: '#64748b',
+        weight: 'regular',
+        size: 'xs',
+      });
+    }
+
     bodyContents.push(
       {
         type: 'separator',
@@ -690,6 +706,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
         layout: 'horizontal',
         spacing: 'sm',
         margin: 'md',
+        alignItems: 'center',
         contents: [
           {
             type: 'text',
@@ -701,12 +718,9 @@ export function createGroupDispatchOrderFlexMessage(params: {
           },
           {
             type: 'text',
-            text: `${fareText}${detailText}`,
-            color: '#b45309',
-            weight: 'bold',
-            size: 'sm',
             wrap: true,
             flex: 1,
+            contents: fareSpans,
           },
         ],
       }
@@ -761,7 +775,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
         {
           type: 'text',
           text: headerCategoryText,
-          color: isAirport ? '#ffffff' : params.isReservation ? '#6ee7b7' : '#38bdf8',
+          color: '#ffffff',
           weight: 'bold',
           size: 'md',
           wrap: true,
