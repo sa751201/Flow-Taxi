@@ -780,12 +780,12 @@ export function createGroupDispatchOrderFlexMessage(params: {
     },
   ];
 
-  // 預約時間獨立放置於下方一行，字體放大加粗、清晰醒目
+  // 預約時間獨立放置於下方一行，字體放大加粗、清晰醒目（與上方標題拉開一倍間距）
   if (compactTime) {
     headerContents.push({
       type: 'box',
       layout: 'horizontal',
-      margin: 'sm',
+      margin: 'lg',
       backgroundColor: '#022c22',
       cornerRadius: 'md',
       paddingAll: '8px',
