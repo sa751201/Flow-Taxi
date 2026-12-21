@@ -85,8 +85,11 @@ describe('createGroupDispatchOrderFlexMessage', () => {
     const buttons = bubble.body.contents.filter((c: any) => c.type === 'button');
     expect(buttons.length).toBeGreaterThanOrEqual(2);
 
-    // 第一個按鈕：立刻接單
-    expect(buttons[0].action.label).toBe('⚡ 立刻接單 (測算時間)');
+    // 第一個按鈕：立刻接單（無括號，主按鈕顏色統一為 #06c755）
+    expect(buttons[0].action.label).toBe('⚡ 立刻接單');
+    expect(buttons[0].color).toBe('#06c755');
+    // 已移除底部「點擊開啟定位...」提示列
+    expect(bubble.footer).toBeUndefined();
 
     // 第二個按鈕：複製派單資訊 (LINE 原生 clipboard action，點擊即複製並顯示「已複製」tooltip)
     const copyBtn = buttons[1];
@@ -150,6 +153,12 @@ describe('createGroupDispatchOrderFlexMessage', () => {
     expect(bodyJson).toContain('✈️ 航班編號：');
     expect(bodyJson).toContain('BR197');
     expect(bodyJson).toContain('請協助搬運');
+
+    // 預約單主按鈕亦統一顏色與去括號，且無底部定位提示列
+    const airportBtns = bubble.body.contents.filter((c: any) => c.type === 'button');
+    expect(airportBtns[0].action.label).toBe('📅 立刻接單');
+    expect(airportBtns[0].color).toBe('#06c755');
+    expect(bubble.footer).toBeUndefined();
   });
 
   it('若僅有純地址或區域名稱（無括號細地址），LINE Flex 應直接單行粗體顯示', () => {

@@ -722,11 +722,11 @@ export function createGroupDispatchOrderFlexMessage(params: {
     {
       type: 'button',
       style: 'primary',
-      color: params.isReservation ? '#059669' : '#06c755',
+      color: '#06c755',
       height: 'md',
       action: {
         type: 'uri',
-        label: params.isReservation ? '📅 立刻接單 (預約行程)' : '⚡ 立刻接單 (測算時間)',
+        label: params.isReservation ? '📅 立刻接單' : '⚡ 立刻接單',
         uri: params.bidUrl,
       },
     },
@@ -823,21 +823,6 @@ export function createGroupDispatchOrderFlexMessage(params: {
       paddingAll: '18px',
       spacing: 'md',
       contents: bodyContents,
-    },
-    footer: {
-      type: 'box',
-      layout: 'vertical',
-      backgroundColor: '#f8fafc',
-      paddingAll: '10px',
-      contents: [
-        {
-          type: 'text',
-          text: '點擊開啟定位並計算到達時間，系統將自動比對最近司機中單',
-          color: '#94a3b8',
-          size: 'xxs',
-          align: 'center',
-        },
-      ],
     },
   };
 
