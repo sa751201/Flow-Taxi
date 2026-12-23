@@ -141,8 +141,37 @@ export async function seedMockOrders(): Promise<void> {
     }
   }
 
+  const nowMs = Date.now();
+  const buildFreshSeedOrders = (): MockOrderDefinition[] => {
+    const t3 = new Date(nowMs + 4 * 60 * 60 * 1000);
+    t3.setMinutes(30, 0, 0);
+    const t4 = new Date(nowMs + 7 * 60 * 60 * 1000);
+    t4.setMinutes(0, 0, 0);
+    const t5 = new Date(nowMs + 10 * 60 * 60 * 1000);
+    t5.setMinutes(30, 0, 0);
+
+    const timeMap: Record<string, Date> = {
+      'mock-test-03': t3,
+      'mock-test-04': t4,
+      'mock-test-05': t5,
+    };
+
+    return MOCK_ORDERS_DATA.map((ord) => {
+      const freshTime = timeMap[ord.id];
+      if (!freshTime) return ord;
+      const freshStr = formatTaipeiDateTime(freshTime);
+      return {
+        ...ord,
+        scheduled_time: freshTime,
+        note: ord.note.replace(/\d{4}\/\d{2}\/\d{2}\s+\d{2}:\d{2}/, freshStr),
+      };
+    });
+  };
+
+  const freshSeedOrders = buildFreshSeedOrders();
+
   // 1. 同步寫入記憶體快取 (確保即便無 DB 也能在網頁端正常運作)
-  for (const ord of MOCK_ORDERS_DATA) {
+  for (const ord of freshSeedOrders) {
     const memoryObj: Order = {
       id: ord.id,
       customer_id: ord.customer_id,
@@ -171,7 +200,7 @@ export async function seedMockOrders(): Promise<void> {
         "DELETE FROM orders WHERE note LIKE '%[MOCK_SIMULATION_20261112]%' OR note LIKE '%[MOCK_SIMULATION_TEST]%' OR id LIKE 'mock-261112-%' OR id LIKE 'mock-test-%';"
       );
 
-      for (const ord of MOCK_ORDERS_DATA) {
+      for (const ord of freshSeedOrders) {
         const sql = `
           INSERT INTO orders (
             id,
