@@ -30,6 +30,7 @@ import {
   getOrderById,
   updateOrderStatus,
   updateOrderNote,
+  updateOrderPassengerCount,
   markDriverArrived,
   markReservationBroadcasted,
   acknowledgeReservationOrder,
@@ -71,6 +72,23 @@ import {
   checkAndSendReservationReminders,
   reopenReservationOrder,
 } from '../services/reservation-reminder.js';
+import {
+  SERVICE_AREA_LABEL,
+  classifyCancelIntent,
+  isPoliteAckMessage,
+  isSecondCarRequest,
+  markAllowSecondOrder,
+  consumeAllowSecondOrder,
+  isDuplicateOrderAddress,
+  detectOutOfAreaInquiry,
+  recordOutOfAreaReply,
+  getRecentOutOfAreaReply,
+  clearOutOfAreaReply,
+  isExplicitUrgeTrigger,
+  recordOrderUrge,
+  clearOrderUrge,
+  classifyAmbiguousWithClaude,
+} from '../services/customer-intent.js';
 
 type WebhookEvent = webhook.Event;
 
@@ -1180,6 +1198,101 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
             continue; // 不由機器人回覆，由真人客服直接透過 LINE OA 後台回覆
           }
 
+          // 先取得乘客目前活躍訂單狀態，讓後續取消、重貼防呆、催單與問答皆具備「狀態感知」
+          const customerIdForState = userSource.userId;
+          const customerActiveOrders = customerIdForState
+            ? await getActiveOrdersByCustomerId(customerIdForState)
+            : [];
+          const waitingOrders = customerActiveOrders.filter(
+            (o) => o.status === 'pending' || o.status === 'dispatching'
+          );
+          const assignedOrders = customerActiveOrders.filter(
+            (o) =>
+              Boolean(o.driver_id) &&
+              ['accepted', 'in_progress', 'arrived', 'picked_up'].includes(o.status)
+          );
+          const hasActiveOrder = customerActiveOrders.length > 0;
+          const hasWaitingOrder = waitingOrders.length > 0;
+
+          // 輔助：通知幹部群組需要真人客服介入
+          const notifyAdminForHumanHandoff = async (matchedKeyword: string, category: string) => {
+            if (!env.ADMIN_GROUP_ID) return;
+            let passengerName = '乘客';
+            const pUserId = userSource.userId || 'unknown';
+            if (userSource.userId) {
+              try {
+                const profile = await lineClient.getProfile(userSource.userId);
+                passengerName = profile.displayName;
+              } catch {
+                // ignore
+              }
+            }
+            const alertFlex = createSilentAlertForAdmin({
+              passengerName,
+              passengerUserId: pUserId,
+              messageText: text,
+              matchedKeyword,
+              category,
+            });
+            try {
+              await lineClient.pushMessage({
+                to: env.ADMIN_GROUP_ID,
+                messages: [alertFlex],
+              });
+            } catch (alertErr: any) {
+              console.warn('[Human Handoff] 推播幹部群組失敗:', alertErr.message);
+            }
+          };
+
+          // 預先解析是否為叫車表單 / 取消 / 跨區 / 禮貌確認
+          const preParsedOrder = parseCustomerOrderMessage(text);
+          const isExplicitOrderForm =
+            preParsedOrder.isOrderTemplate ||
+            ((text.includes('上車') || text.includes('1.')) &&
+              (text.includes('下車') || text.includes('目的') || text.includes('2.'))) ||
+            text.includes('乘車預約單');
+          const cancelIntent = classifyCancelIntent(text, { hasActiveOrder, hasWaitingOrder });
+
+          // C. 若客人剛被告知「超出服務範圍」，且 15 分鐘內還在追問 ➔ 保持靜默並轉真人（通報幹部群組）
+          const recentOutOfArea = customerIdForState
+            ? getRecentOutOfAreaReply(customerIdForState)
+            : null;
+          if (recentOutOfArea) {
+            if (isPoliteAckMessage(text)) {
+              clearOutOfAreaReply(customerIdForState!);
+              console.log(`🔇 [Out-of-Area Ack] 乘客回覆簡短確認「${text}」，清除跨區追蹤並保持靜默。`);
+              continue;
+            }
+            const isNormalMenuOrAction =
+              isExplicitOrderForm ||
+              cancelIntent !== 'none' ||
+              ['叫車', '預約叫車', '服務項目', '我要叫車', '開始叫車', '選單', '服務選單', '我的預約', '查詢預約'].includes(text);
+            if (!isNormalMenuOrAction) {
+              console.log(`🔇 [Out-of-Area Follow-up] 乘客針對超出範圍 (${recentOutOfArea.region}) 持續發問：「${text}」，轉真人客服並保持靜默。`);
+              await notifyAdminForHumanHandoff(`超出服務範圍持續詢問 (${recentOutOfArea.region})`, '跨區轉真人');
+              continue;
+            }
+            clearOutOfAreaReply(customerIdForState!);
+          }
+
+          // D. 首次詢問超出服務範圍地區（基隆、雙北、桃園含機場、新竹以外）➔ 先清楚回覆服務範圍
+          const outOfAreaCheck = !isExplicitOrderForm ? detectOutOfAreaInquiry(text) : { isOutOfArea: false };
+          if (outOfAreaCheck.isOutOfArea && outOfAreaCheck.region) {
+            if (customerIdForState) {
+              recordOutOfAreaReply(customerIdForState, outOfAreaCheck.region);
+            }
+            await lineClient.replyMessage({
+              replyToken,
+              messages: [
+                {
+                  type: 'text',
+                  text: `您好！我們目前主要服務範圍為：\n📍 ${SERVICE_AREA_LABEL}\n\n【${outOfAreaCheck.region}】目前超出一般叫車範圍，暫無常駐合作車輛，不好意思！\n若您有跨縣市包車或特殊預約需求，歡迎直接留言說明，將由專人為您協助評估。🙏`,
+                },
+              ],
+            });
+            continue;
+          }
+
           if (text.toLowerCase() === 'ping') {
             await lineClient.replyMessage({
               replyToken,
@@ -1263,22 +1376,11 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
               console.warn('[Passenger Reply] 轉發司機 1:1 OA 失敗:', fwdErr.message);
             }
             continue;
-          } else if (
-            text === '取消' ||
-            text === '取消訂單' ||
-            text === '確定取消' ||
-            text === '確定取消訂單' ||
-            text === '不叫了' ||
-            text === '不要了' ||
-            text === '不用車了' ||
-            text.toLowerCase() === 'cancel' ||
-            text.startsWith('取消訂單') ||
-            text.startsWith('確定取消')
-          ) {
+          } else if (cancelIntent === 'explicit_cancel') {
             const customerId = userSource.userId;
             if (!customerId) continue;
 
-            const activeOrders = await getActiveOrdersByCustomerId(customerId);
+            const activeOrders = customerActiveOrders;
 
             if (activeOrders.length === 0) {
               await lineClient.replyMessage({
@@ -1366,6 +1468,7 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
             if (activeOrder.status === 'pending' || activeOrder.status === 'dispatching') {
               await dispatchEngine.cancelDispatch(activeOrder.id);
               await updateOrderStatus(activeOrder.id, 'cancelled');
+              clearOrderUrge(activeOrder.id);
               if (getCustomerChatOrderId(customerId) === activeOrder.id) {
                 endCustomerChatSession(customerId);
               }
@@ -1446,6 +1549,7 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
 
             // 乘客已確認取消司機已接單之訂單
             await updateOrderStatus(activeOrder.id, 'cancelled');
+            clearOrderUrge(activeOrder.id);
             if (getCustomerChatOrderId(customerId) === activeOrder.id) {
               endCustomerChatSession(customerId);
             }
@@ -1478,6 +1582,249 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
                 console.warn('[Cancel Order] 推播司機失敗:', pushErr.message);
               }
             }
+            continue;
+          } else if (cancelIntent === 'implicit_cancel' && hasActiveOrder) {
+            // 隱含取消（如「算了」「已經搭到車了」「太久了不等了」）➔ 不武斷刪單，彈出確認按鈕
+            const target = waitingOrders[0] || assignedOrders[0] || customerActiveOrders[0];
+            const shortId = target.id.slice(-4);
+            const isAssigned = Boolean(target.driver_id && ['accepted', 'arrived', 'in_progress'].includes(target.status));
+            await lineClient.replyMessage({
+              replyToken,
+              messages: [
+                {
+                  type: 'text',
+                  text: isAssigned
+                    ? `請問您是要【取消】目前已安排司機的行程（#${shortId}，上車點：${target.pickup_address}）嗎？`
+                    : `請問您是要【取消】目前正在找車中的訂單（#${shortId}，上車點：${target.pickup_address}）嗎？`,
+                  quickReply: {
+                    items: [
+                      {
+                        type: 'action',
+                        action: {
+                          type: 'message',
+                          label: `🔴 確定取消 #${shortId}`,
+                          text: `確定取消 #${shortId}`,
+                        },
+                      },
+                      {
+                        type: 'action',
+                        action: {
+                          type: 'message',
+                          label: '🟢 繼續等車',
+                          text: '繼續等待司機',
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            });
+            continue;
+          } else if (cancelIntent === 'ambiguous_number' && hasWaitingOrder) {
+            // 尋車中只輸入單一數字（例如截圖 2 等很久後打「2」）➔ 詢問是取消還是補填人數
+            const target = waitingOrders[0];
+            const shortId = target.id.slice(-4);
+            const numVal = text.trim();
+            await lineClient.replyMessage({
+              replyToken,
+              messages: [
+                {
+                  type: 'text',
+                  text: `請問您輸入的「${numVal}」是指要取消目前找車中的訂單（#${shortId}），還是補充乘車人數為 ${numVal} 位呢？`,
+                  quickReply: {
+                    items: [
+                      {
+                        type: 'action',
+                        action: {
+                          type: 'message',
+                          label: `❌ 取消叫車 #${shortId}`,
+                          text: `取消訂單 #${shortId}`,
+                        },
+                      },
+                      {
+                        type: 'action',
+                        action: {
+                          type: 'message',
+                          label: `👥 補填 ${numVal} 人`,
+                          text: `補填人數 ${numVal} #${shortId}`,
+                        },
+                      },
+                      {
+                        type: 'action',
+                        action: {
+                          type: 'message',
+                          label: '⏳ 繼續找車',
+                          text: '繼續等待司機',
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            });
+            continue;
+          } else if (text.startsWith('補填人數')) {
+            const match = text.match(/補填人數\s*(\d+)(?:\s*#([a-zA-Z0-9_-]+))?/);
+            const count = match ? parseInt(match[1], 10) : 1;
+            const code = match?.[2]?.toLowerCase();
+            const target =
+              (code && customerActiveOrders.find((o) => o.id.toLowerCase().endsWith(code))) ||
+              waitingOrders[0] ||
+              customerActiveOrders[0];
+            if (target) {
+              await updateOrderPassengerCount(target.id, count);
+              await lineClient.replyMessage({
+                replyToken,
+                messages: [
+                  {
+                    type: 'text',
+                    text: `✅ 已為您將訂單 #${target.id.slice(-4)} 的乘車人數更新為 ${count} 位，系統正持續為您尋車中！🚖`,
+                  },
+                ],
+              });
+            } else {
+              await lineClient.replyMessage({
+                replyToken,
+                messages: [{ type: 'text', text: '⚠️ 目前沒有進行中的訂單可供補填人數喔！' }],
+              });
+            }
+            continue;
+          } else if (isExplicitUrgeTrigger(text)) {
+            // 催單加急行為：第 1 次發一則催單提醒到司機群組，第 2 次起只通知幹部群組由人工處理
+            const targetOrder = waitingOrders[0];
+            if (!targetOrder) {
+              const assigned = assignedOrders[0];
+              await lineClient.replyMessage({
+                replyToken,
+                messages: [
+                  {
+                    type: 'text',
+                    text: assigned
+                      ? `🚖 您的訂單（#${assigned.id.slice(-4)}）已有司機接單前往中，如需聯繫司機請直接輸入訊息即可轉達！`
+                      : '⚠️ 您目前沒有正在尋車中的訂單喔！如需叫車請直接輸入上下車地點。',
+                  },
+                ],
+              });
+              continue;
+            }
+
+            const shortId = targetOrder.id.slice(-4);
+            const waitMins = Math.max(
+              1,
+              Math.round((Date.now() - new Date(targetOrder.created_at).getTime()) / 60000)
+            );
+            const urgeResult = recordOrderUrge(targetOrder.id);
+
+            if (urgeResult.action === 'notify_driver_group') {
+              const targetGroupId = env.DRIVER_GROUP_ID || 'C5179346ac8b2f3312cabe051ca818355';
+              const bidUrl = env.LIFF_ID
+                ? `https://liff.line.me/${env.LIFF_ID}/driver/bid?orderId=${targetOrder.id}`
+                : `https://flow-taxi-production.up.railway.app/driver/bid?orderId=${targetOrder.id}`;
+              if (targetGroupId) {
+                try {
+                  const dropLine = targetOrder.dropoff_address ? `\n🔴 下車：${targetOrder.dropoff_address}` : '';
+                  await lineClient.pushMessage({
+                    to: targetGroupId,
+                    messages: [
+                      {
+                        type: 'text',
+                        text: `🔥【乘客催單加急】訂單 #${shortId}\n🟢 上車：${targetOrder.pickup_address}${dropLine}\n⏰ 乘客已等候約 ${waitMins} 分鐘，附近有空車的夥伴請優先支援接單！\n👉 立即接單：${bidUrl}`,
+                      },
+                    ],
+                  });
+                } catch (urgeErr: any) {
+                  console.warn('[Urge Dispatch] 推播司機群組催單提醒失敗:', urgeErr.message);
+                }
+              }
+
+              await lineClient.replyMessage({
+                replyToken,
+                messages: [
+                  {
+                    type: 'text',
+                    text: `🔔 已為您向車隊司機發送【加急尋車提醒】（訂單 #${shortId}）！\n請稍候片刻，一有司機接單會第一時間通知您。🚖`,
+                    quickReply: {
+                      items: [
+                        {
+                          type: 'action',
+                          action: {
+                            type: 'message',
+                            label: '🙋 仍未有車・通知專員協助',
+                            text: '催單加急',
+                          },
+                        },
+                        {
+                          type: 'action',
+                          action: {
+                            type: 'message',
+                            label: `❌ 取消叫車 #${shortId}`,
+                            text: `取消訂單 #${shortId}`,
+                          },
+                        },
+                      ],
+                    },
+                  },
+                ],
+              });
+            } else {
+              // 第 2 次（含以上）催單：不再洗版司機群組，改為只通知幹部群組由人工處理
+              await notifyAdminForHumanHandoff(
+                `乘客再次催單 #${shortId}（第 ${urgeResult.urgeNumber} 次，已等 ${waitMins} 分鐘）`,
+                '催單人工調度'
+              );
+              await lineClient.replyMessage({
+                replyToken,
+                messages: [
+                  {
+                    type: 'text',
+                    text: `🙋 已通知車隊幹部專員為您人工加急調度（訂單 #${shortId}），請稍候專員協助！\n若較趕時間，也可隨時點選下方取消。`,
+                    quickReply: {
+                      items: [
+                        {
+                          type: 'action',
+                          action: {
+                            type: 'message',
+                            label: `❌ 取消叫車 #${shortId}`,
+                            text: `取消訂單 #${shortId}`,
+                          },
+                        },
+                      ],
+                    },
+                  },
+                ],
+              });
+            }
+            continue;
+          } else if (isSecondCarRequest(text)) {
+            // 截圖 7：「有別台車到三重嗎」或點擊「另外再叫一台車」➔ 不誤轉現任司機，直接帶入填單格式
+            if (customerIdForState) {
+              markAllowSecondOrder(customerIdForState);
+            }
+            const blankRideFillIn = `1. 上車地點：\n2. 下車地點：\n3. 人數：\n4. 乘車時間：`;
+            await lineClient.replyMessage({
+              replyToken,
+              messages: [
+                {
+                  type: 'text',
+                  text: '沒問題！您原本的行程不受影響，若需【另外加叫一台車】，請直接點選下方按鈕帶入格式填寫上下車地點，我們馬上另外為您派車！🚖',
+                  quickReply: {
+                    items: [
+                      {
+                        type: 'action',
+                        action: {
+                          type: 'postback',
+                          label: '📝 填寫第二台車資訊',
+                          data: 'action=service_select&service=city_ride',
+                          displayText: '填寫第二台車叫車資訊',
+                          inputOption: 'openKeyboard',
+                          fillInText: blankRideFillIn,
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            });
             continue;
           } else if (text === '繼續等待司機' || text.includes('繼續等待') || text.includes('保留行程')) {
             await lineClient.replyMessage({
@@ -1661,17 +2008,98 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
               ],
             });
             continue;
-          } else if (
-            ((text.includes('上車') || text.includes('1.')) &&
-              (text.includes('下車') || text.includes('目的') || text.includes('2.'))) ||
-            text.includes('乘車預約單')
-          ) {
+          } else if (isExplicitOrderForm) {
             // ==========================================
             // 乘客送出叫車 / 機場預約資訊 (格式解析與派單)
             // ==========================================
-            const parsedOrder = parseCustomerOrderMessage(text);
+            const parsedOrder = preParsedOrder;
             const pickupAddr = parsedOrder.pickupAddress;
             const dropoffAddr = parsedOrder.dropoffAddress || '';
+
+            // 截圖 3 防呆：若客人已有進行中訂單且重貼相同上下車地址（非主動點「另外再叫一台車」），
+            // 不得重複建單派第 2 台車！改轉達現任司機或回覆目前尋車進度。
+            if (pickupAddr && customerActiveOrders.length > 0) {
+              const allowSecond = customerIdForState ? consumeAllowSecondOrder(customerIdForState) : false;
+              if (!allowSecond) {
+                const duplicateOrder = customerActiveOrders.find((o) =>
+                  isDuplicateOrderAddress(pickupAddr, o.pickup_address, dropoffAddr, o.dropoff_address)
+                );
+                if (duplicateOrder) {
+                  const shortId = duplicateOrder.id.slice(-4);
+                  const hasDriver = Boolean(
+                    duplicateOrder.driver_id &&
+                    ['accepted', 'in_progress', 'arrived', 'picked_up'].includes(duplicateOrder.status)
+                  );
+
+                  if (hasDriver) {
+                    await forwardMessageToDriver(
+                      duplicateOrder,
+                      `📍 乘客再次確認上下車地址：\n${text}`
+                    );
+                    await lineClient.replyMessage({
+                      replyToken,
+                      messages: [
+                        {
+                          type: 'text',
+                          text: `✅ 已將您確認的地址轉達給目前接單的司機夥伴（訂單 #${shortId}）！🚖\n\n（為避免重複派車，系統未幫您重複下單；若您是要另外再叫第二台車，請點下方按鈕）`,
+                          quickReply: {
+                            items: [
+                              {
+                                type: 'action',
+                                action: {
+                                  type: 'message',
+                                  label: '➕ 另外再叫一台車',
+                                  text: '另外再叫一台車',
+                                },
+                              },
+                            ],
+                          },
+                        },
+                      ],
+                    });
+                  } else {
+                    await lineClient.replyMessage({
+                      replyToken,
+                      messages: [
+                        {
+                          type: 'text',
+                          text: `⏳ 您這筆行程（#${shortId}，上車點：${duplicateOrder.pickup_address}）目前正在全力為您尋車中，無需重複下單喔！`,
+                          quickReply: {
+                            items: [
+                              {
+                                type: 'action',
+                                action: {
+                                  type: 'message',
+                                  label: '🔔 幫我催單加急',
+                                  text: '催單加急',
+                                },
+                              },
+                              {
+                                type: 'action',
+                                action: {
+                                  type: 'message',
+                                  label: `❌ 取消叫車 #${shortId}`,
+                                  text: `取消訂單 #${shortId}`,
+                                },
+                              },
+                              {
+                                type: 'action',
+                                action: {
+                                  type: 'message',
+                                  label: '➕ 另外再叫一台車',
+                                  text: '另外再叫一台車',
+                                },
+                              },
+                            ],
+                          },
+                        },
+                      ],
+                    });
+                  }
+                  continue;
+                }
+              }
+            }
             const passengerCount = parsedOrder.passengerCount;
             const scheduledTimeText = parsedOrder.scheduledTimeText;
             const customerName = parsedOrder.customerName;
@@ -1983,7 +2411,13 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
               }
             }
 
-            // 2. 檢查是否為處於「與司機溝通」會話中，或已有指派司機進行中訂單之乘客
+            // 2. 禮貌簡短確認詞（如截圖 4 的「Ok」、截圖 7 的「好」、或「收到/謝謝/👍」）➔ 保持靜默不洗版、不彈歡迎選單
+            if (isPoliteAckMessage(text)) {
+              console.log(`🔇 [Polite Ack] 乘客回覆簡短確認詞「${text}」，保持靜默不干擾司機亦不彈歡迎選單。`);
+              continue;
+            }
+
+            // 3. 檢查是否為處於「與司機溝通」會話中，或已有指派司機進行中訂單之乘客
             if (currentUserId) {
               const customerId = currentUserId;
               let chatOrderId = isCustomerInChatSession(customerId)
@@ -1992,7 +2426,7 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
 
               // 若乘客未顯式點選「與司機溝通」，但當前已有司機接單之活躍行程，自動綁定溝通並轉發
               if (!chatOrderId) {
-                const activeOrder = await getActiveOrderByCustomerId(customerId);
+                const activeOrder = assignedOrders[0] || (await getActiveOrderByCustomerId(customerId));
                 if (
                   activeOrder &&
                   activeOrder.driver_id &&
@@ -2010,6 +2444,42 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
                   order.driver_id &&
                   ['accepted', 'in_progress', 'arrived', 'picked_up'].includes(order.status)
                 ) {
+                  // 模糊口語第二層輕量 AI 意圖判斷（避免漏接未含關鍵字的隱含取消）
+                  const aiIntent = await classifyAmbiguousWithClaude(text, order.status);
+                  if (aiIntent === 'implicit_cancel') {
+                    const shortId = order.id.slice(-4);
+                    await lineClient.replyMessage({
+                      replyToken,
+                      messages: [
+                        {
+                          type: 'text',
+                          text: `請問您是要【取消】目前已安排司機的行程（#${shortId}，上車點：${order.pickup_address}）嗎？`,
+                          quickReply: {
+                            items: [
+                              {
+                                type: 'action',
+                                action: {
+                                  type: 'message',
+                                  label: `🔴 確定取消 #${shortId}`,
+                                  text: `確定取消 #${shortId}`,
+                                },
+                              },
+                              {
+                                type: 'action',
+                                action: {
+                                  type: 'message',
+                                  label: '🟢 繼續保留行程',
+                                  text: '繼續等待司機',
+                                },
+                              },
+                            ],
+                          },
+                        },
+                      ],
+                    });
+                    continue;
+                  }
+
                   const forwarded = await forwardMessageToDriver(order, text);
                   if (forwarded) {
                     await lineClient.replyMessage({
@@ -2041,7 +2511,90 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
               }
             }
 
-            // 3. 1:1 聊天室預設回覆：發送完整歡迎詞與 6 大服務 Quick Reply 按鈕
+            // 4. 尚無司機接單但客人在問／催單（截圖 7「你幫忙一下囉」等尋車中訊息）➔ 絕不彈歡迎選單！回報進度＋催單/取消/真人按鈕
+            if (hasWaitingOrder) {
+              const waitingOrder = waitingOrders[0];
+              const shortId = waitingOrder.id.slice(-4);
+              const aiIntent = await classifyAmbiguousWithClaude(text, waitingOrder.status);
+
+              if (aiIntent === 'implicit_cancel') {
+                await lineClient.replyMessage({
+                  replyToken,
+                  messages: [
+                    {
+                      type: 'text',
+                      text: `請問您是要【取消】目前找車中的訂單（#${shortId}，上車點：${waitingOrder.pickup_address}）嗎？`,
+                      quickReply: {
+                        items: [
+                          {
+                            type: 'action',
+                            action: {
+                              type: 'message',
+                              label: `🔴 確定取消 #${shortId}`,
+                              text: `確定取消 #${shortId}`,
+                            },
+                          },
+                          {
+                            type: 'action',
+                            action: {
+                              type: 'message',
+                              label: '⏳ 繼續等車',
+                              text: '繼續等待司機',
+                            },
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                });
+                continue;
+              }
+
+              const waitMins = Math.max(
+                1,
+                Math.round((Date.now() - new Date(waitingOrder.created_at).getTime()) / 60000)
+              );
+              await lineClient.replyMessage({
+                replyToken,
+                messages: [
+                  {
+                    type: 'text',
+                    text: `⏳ 您的叫車訂單（#${shortId}，上車點：${waitingOrder.pickup_address}）目前仍在全力為您尋車中（已等待約 ${waitMins} 分鐘），一有司機接單會第一時間通知您！\n\n如需加快派單或調整，請點選下方按鈕：`,
+                    quickReply: {
+                      items: [
+                        {
+                          type: 'action',
+                          action: {
+                            type: 'message',
+                            label: '🔔 幫我催單加急',
+                            text: '催單加急',
+                          },
+                        },
+                        {
+                          type: 'action',
+                          action: {
+                            type: 'message',
+                            label: `❌ 取消叫車 #${shortId}`,
+                            text: `取消訂單 #${shortId}`,
+                          },
+                        },
+                        {
+                          type: 'action',
+                          action: {
+                            type: 'message',
+                            label: '🙋 找真人客服',
+                            text: '找真人',
+                          },
+                        },
+                      ],
+                    },
+                  },
+                ],
+              });
+              continue;
+            }
+
+            // 5. 完全無進行中訂單之一般預設回覆：發送完整歡迎詞與 6 大服務 Quick Reply 按鈕
             await lineClient.replyMessage({
               replyToken,
               messages: [createWelcomeServiceMessage()],

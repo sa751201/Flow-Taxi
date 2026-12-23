@@ -726,6 +726,24 @@ export async function updateOrderNote(orderId: string, note: string): Promise<vo
 }
 
 /**
+ * 更新訂單乘車人數 (供客人點選「補填 X 人」快捷按鈕時使用)
+ */
+export async function updateOrderPassengerCount(orderId: string, passengerCount: number): Promise<void> {
+  const safeCount = Math.max(1, Math.min(9, Math.round(passengerCount)));
+  const mem = memoryOrders.get(orderId);
+  if (mem) {
+    mem.passenger_count = safeCount;
+  }
+  if (env.DATABASE_URL) {
+    try {
+      await query(`UPDATE orders SET passenger_count = $1 WHERE id = $2;`, [safeCount, orderId]);
+    } catch {
+      // fallback
+    }
+  }
+}
+
+/**
  * 記錄預約單最後一次在司機群組廣播的時間戳
  */
 export async function markReservationBroadcasted(orderId: string, now: Date = new Date()): Promise<void> {

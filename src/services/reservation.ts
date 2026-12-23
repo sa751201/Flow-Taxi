@@ -57,7 +57,18 @@ function parseTimeComponents(timeStr: string): { hour: number; minute: number } 
 export function parseScheduledTimeString(rawText?: string | null, referenceNow: Date = new Date()): ParsedReservation | null {
   if (!rawText || typeof rawText !== 'string') return null;
   const cleaned = rawText.trim();
-  if (!cleaned || cleaned.includes('現在要車免填') || cleaned === '免填' || cleaned === '現在') {
+  if (
+    !cleaned ||
+    cleaned.includes('現在要車免填') ||
+    cleaned.includes('當日免填') ||
+    cleaned.includes('今日免填') ||
+    cleaned.includes('今天免填') ||
+    cleaned === '免填' ||
+    cleaned === '現在' ||
+    cleaned === '現在要車' ||
+    cleaned === '馬上' ||
+    cleaned === '立刻'
+  ) {
     return null;
   }
 
@@ -65,8 +76,28 @@ export function parseScheduledTimeString(rawText?: string | null, referenceNow: 
   const currentYear = now.getFullYear();
   let targetDate: Date | null = null;
 
-  // 1. 包含完整西元年格式：2026/10/14 上午9點 或 2026-10-22 19:20 或 2026年10月14日 9點
-  const fullYearMatch = cleaned.match(/(\d{4})[\/\-\.年](\d{1,2})[\/\-\.月](\d{1,2})[日號\s]*(.*)/);
+  // 1a. 支援民國年格式：115/12/20、民國115年12月20日 19:20（3 位數年份 100~199 自動 +1911 轉西元）
+  const rocYearMatch = cleaned.match(/^(?:民國\s*)?(1\d{2})[\/\-\.年](\d{1,2})[\/\-\.月](\d{1,2})[日號\s]*(.*)$/);
+  if (rocYearMatch) {
+    const year = parseInt(rocYearMatch[1], 10) + 1911;
+    const month = parseInt(rocYearMatch[2], 10) - 1;
+    const day = parseInt(rocYearMatch[3], 10);
+    const timePart = rocYearMatch[4] ? rocYearMatch[4].trim() : '';
+
+    if (timePart === '現在' || timePart === '馬上' || timePart === '立刻') {
+      return null;
+    }
+
+    const timeComp = timePart ? parseTimeComponents(timePart) : { hour: 9, minute: 0 };
+    if (timeComp) {
+      targetDate = new Date(year, month, day, timeComp.hour, timeComp.minute, 0);
+    }
+  }
+
+  // 1b. 包含完整西元年格式：2026/10/14 上午9點 或 2026-10-22 19:20 或 2026年10月14日 9點
+  const fullYearMatch = !targetDate
+    ? cleaned.match(/(\d{4})[\/\-\.年](\d{1,2})[\/\-\.月](\d{1,2})[日號\s]*(.*)/)
+    : null;
   if (fullYearMatch) {
     const year = parseInt(fullYearMatch[1], 10);
     const month = parseInt(fullYearMatch[2], 10) - 1;
