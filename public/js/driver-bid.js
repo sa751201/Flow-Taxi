@@ -108,41 +108,43 @@ function updateCompensationPointsUi(points) {
   if (driverCompensationPoints > 0) {
     checkboxEl.disabled = false;
     if (sectionEl) {
-      sectionEl.className = 'p-3.5 rounded-2xl bg-amber-500/12 border border-amber-400/40 transition-all space-y-2';
+      sectionEl.className = 'p-3 rounded-2xl bg-amber-500/12 border border-amber-400/40 transition-all space-y-2';
     }
     if (badgeEl) {
-      badgeEl.textContent = `目前可用：${driverCompensationPoints} 點`;
+      badgeEl.textContent = `可用：${driverCompensationPoints} 點`;
       badgeEl.className = 'px-2.5 py-0.5 rounded-full bg-amber-400 text-[#0F0F0F] text-[11px] font-black';
     }
     if (labelEl) {
-      labelEl.className = 'flex items-start gap-2.5 p-3 rounded-xl bg-[#16161A] border border-amber-400/40 hover:border-amber-300 cursor-pointer transition select-none';
+      labelEl.className = 'flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-[#16161A] border border-amber-400/40 hover:border-amber-300 cursor-pointer transition select-none';
     }
     if (titleEl) {
-      titleEl.className = 'font-extrabold text-amber-200 block';
+      titleEl.textContent = '本次使用補單點數';
+      titleEl.className = 'font-extrabold text-[#F3F4F6]';
     }
     if (descEl) {
-      descEl.textContent = '✨ 勾選後按接單當下即刻結單指派，不用再等 30 秒規則！';
-      descEl.className = 'text-[11px] text-amber-300/90 font-medium block mt-0.5';
+      descEl.textContent = '立即中單';
+      descEl.className = 'text-xs text-amber-300 font-bold';
     }
   } else {
     checkboxEl.checked = false;
     checkboxEl.disabled = true;
     if (sectionEl) {
-      sectionEl.className = 'p-3.5 rounded-2xl bg-[#1A1A20] border border-[#2A2A32] transition-all space-y-2';
+      sectionEl.className = 'p-3 rounded-2xl bg-[#1A1A20] border border-[#2A2A32] transition-all space-y-2';
     }
     if (badgeEl) {
-      badgeEl.textContent = '目前可用：0 點';
+      badgeEl.textContent = '可用：0 點';
       badgeEl.className = 'px-2.5 py-0.5 rounded-full bg-[#26262F] text-[#A1A1AA] text-[11px] font-bold';
     }
     if (labelEl) {
-      labelEl.className = 'flex items-start gap-2.5 p-3 rounded-xl bg-[#141418] border border-[#2A2A32] opacity-60 cursor-not-allowed transition select-none';
+      labelEl.className = 'flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-[#141418] border border-[#2A2A32] opacity-60 cursor-not-allowed transition select-none';
     }
     if (titleEl) {
-      titleEl.className = 'font-bold text-[#D4D4D8] block';
+      titleEl.textContent = '本次使用補單點數';
+      titleEl.className = 'font-bold text-[#D4D4D8]';
     }
     if (descEl) {
-      descEl.textContent = '目前無可用點數（接單後若遇客人取消或未出現，系統將自動計點補發）';
-      descEl.className = 'text-[11px] text-[#71717A] block mt-0.5';
+      descEl.textContent = '立即中單';
+      descEl.className = 'text-xs text-[#71717A] font-semibold';
     }
   }
 }
@@ -374,9 +376,24 @@ async function initBidLiff() {
 
     // 檢查是否為預約單 (> 1小時)
     const timeMatch = orderData.note?.match(/預約時間:\s*(.+)/);
-    reservationTimeStr = timeMatch
-      ? timeMatch[1].replace(/\[[^\]]*\]/g, '').trim()
-      : (orderData.scheduled_time ? new Date(orderData.scheduled_time).toLocaleString('zh-TW', { hour12: false }) : '');
+    if (timeMatch) {
+      reservationTimeStr = timeMatch[1].replace(/\[[^\]]*\]/g, '').trim();
+    } else if (orderData.scheduled_time) {
+      const dt = new Date(orderData.scheduled_time);
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Taipei',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).formatToParts(dt);
+      const getPart = (t) => parts.find((p) => p.type === t)?.value || '00';
+      reservationTimeStr = `${getPart('year')}/${getPart('month')}/${getPart('day')} ${getPart('hour')}:${getPart('minute')}`;
+    } else {
+      reservationTimeStr = '';
+    }
     if (orderData.scheduled_time) {
       const diffMs = new Date(orderData.scheduled_time).getTime() - Date.now();
       isReservationOrder = diffMs > 60 * 60 * 1000;
@@ -389,22 +406,25 @@ async function initBidLiff() {
       if (titleEl) titleEl.textContent = '📅 預約接單';
 
       const descEl = document.getElementById('bid-page-desc');
-      if (descEl) descEl.textContent = `預約乘車時間：${reservationTimeStr}（用車前 1 小時出車）`;
+      if (descEl) descEl.classList.add('hidden');
 
       const boxTitle = document.getElementById('eta-box-title');
       if (boxTitle) boxTitle.textContent = '📅 預約搭乘時間';
 
       const etaMinsEl = document.getElementById('eta-mins');
       if (etaMinsEl) {
-        etaMinsEl.textContent = reservationTimeStr;
-        etaMinsEl.className = 'text-xl sm:text-2xl font-black text-[#C7FF2E]';
+        etaMinsEl.textContent = reservationTimeStr.replace(/(\d{2}:\d{2}):00\b/, '$1');
+        etaMinsEl.className = 'text-2xl sm:text-3xl font-black text-[#C7FF2E] whitespace-nowrap tracking-tight';
       }
 
       const etaUnit = document.getElementById('eta-unit');
-      if (etaUnit) etaUnit.textContent = '';
+      if (etaUnit) {
+        etaUnit.textContent = '';
+        etaUnit.classList.add('hidden');
+      }
 
       const badgeEl = document.getElementById('eta-distance-badge');
-      if (badgeEl) badgeEl.textContent = '預約行程';
+      if (badgeEl) badgeEl.classList.add('hidden');
 
       const sourceNote = document.getElementById('eta-source-note');
       if (sourceNote) sourceNote.innerHTML = '⏰ 系統將於用車前 1 小時發送前往上車地點通知，屆時再出車接送';

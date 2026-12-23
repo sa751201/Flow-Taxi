@@ -119,38 +119,38 @@
             </div>
           </div>
 
-          <!-- 補單點數區域 -->
-          <div id="compensation-points-section" class="p-3.5 rounded-2xl bg-[#1A1A20] border border-[#2A2A32] transition-all space-y-2">
+          <!-- 補單點數區域（精簡版） -->
+          <div id="compensation-points-section" class="p-3 rounded-2xl bg-[#1A1A20] border border-[#2A2A32] transition-all space-y-2">
             <div class="flex items-center justify-between">
               <div class="flex items-center gap-1.5">
                 <span class="text-sm">🎁</span>
-                <span class="text-xs font-extrabold text-[#F3F4F6]">補單點數（優先搶單）</span>
+                <span class="text-xs font-extrabold text-[#F3F4F6]">補單點數</span>
               </div>
               <span id="compensation-points-badge" class="px-2.5 py-0.5 rounded-full bg-[#26262F] text-[#A1A1AA] text-[11px] font-bold">
-                目前可用：0 點
+                可用：0 點
               </span>
             </div>
 
-            <label id="compensation-checkbox-label" for="use-compensation-checkbox" class="flex items-start gap-2.5 p-3 rounded-xl bg-[#141418] border border-[#2A2A32] opacity-60 cursor-not-allowed transition select-none">
+            <label id="compensation-checkbox-label" for="use-compensation-checkbox" class="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-[#141418] border border-[#2A2A32] opacity-60 cursor-not-allowed transition select-none">
               <input
                 type="checkbox"
                 id="use-compensation-checkbox"
                 disabled
-                class="mt-0.5 w-4 h-4 rounded border-[#3A3A46] accent-[#C7FF2E] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shrink-0"
+                class="w-4 h-4 rounded border-[#3A3A46] accent-[#C7FF2E] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shrink-0"
               />
-              <div class="text-xs leading-snug">
-                <span id="compensation-checkbox-title" class="font-bold text-[#D4D4D8] block">
-                  本單使用 1 點補單點數（立即結單中單）
+              <div class="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-sm leading-snug">
+                <span id="compensation-checkbox-title" class="font-bold text-[#D4D4D8]">
+                  本次使用補單點數
                 </span>
-                <span id="compensation-points-desc" class="text-[11px] text-[#71717A] block mt-0.5">
-                  目前無可用點數（接單後若遇客人取消或未出現，系統將自動計點補發）
+                <span id="compensation-points-desc" class="text-xs text-[#71717A] font-semibold">
+                  立即中單
                 </span>
               </div>
             </label>
           </div>
 
-          <!-- 確認按鈕與第二個按鈕「複製派單資訊」 -->
-          <div class="pt-1 space-y-2.5">
+          <!-- 確認接單主按鈕 -->
+          <div class="pt-1">
             <button type="button" id="btn-confirm-bid" class="t-pro-btn w-full py-3.5 px-6">
               <span class="t-pro-btn-label text-[#0F0F0F] font-black text-base flex items-center gap-2">
                 <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -159,24 +159,6 @@
                 <span id="btn-confirm-bid-text">確認到達時間並接單</span>
               </span>
             </button>
-
-            <div class="relative">
-              <button
-                type="button"
-                id="btn-copy-dispatch-info"
-                class="driver-btn-secondary w-full py-3 px-4 text-sm flex items-center justify-center gap-1.5"
-              >
-                <span>📋</span>
-                <span>複製派單資訊</span>
-              </button>
-              <span
-                id="copy-dispatch-tooltip"
-                role="status"
-                class="hidden absolute -top-9 left-1/2 -translate-x-1/2 px-3 py-1 rounded-lg bg-[#C7FF2E] text-[#0F0F0F] text-xs font-black shadow-lg whitespace-nowrap z-20"
-              >
-                已複製
-              </span>
-            </div>
           </div>
         </div>
 
