@@ -1,6 +1,8 @@
 import { query } from '../index.js';
 import { env } from '../../config/env.js';
 import { DispatchBid } from '../../types/dispatch.js';
+import { memoryOrders } from './orders.js';
+import { calculateHaversineDistance } from '../../services/fare-calculator.js';
 
 export interface SubmitBidParams {
   orderId: string;
@@ -61,17 +63,48 @@ export async function insertBid(params: SubmitBidParams): Promise<DispatchBid> {
         memoryBids.set(params.orderId, [...existing.filter(b => b.driver_id !== params.driverId), bid]);
         return bid;
       }
+      if (res && res.rows && res.rows.length === 0) {
+        // 檢查該訂單是否在 DB 中已非 dispatching（例如已被補單點數搶先結單）
+        const statusRes = await query<{ status: string }>('SELECT status FROM orders WHERE id = $1;', [params.orderId]);
+        if (statusRes && statusRes.rows && statusRes.rows.length > 0) {
+          const currentStatus = statusRes.rows[0].status;
+          if (currentStatus !== 'dispatching') {
+            throw new Error(`此訂單已由其他司機中單承接 (Order is not in dispatching state: ${currentStatus})`);
+          }
+        }
+      }
     } catch (dbErr: any) {
+      if (dbErr?.message?.includes('is not in dispatching state')) {
+        throw dbErr;
+      }
       console.warn('[Bids DB] PostgreSQL 寫入出價失敗，切換至備援存儲:', dbErr.message);
     }
   }
 
-  // 備援儲存 (無論如何都在記憶體建立該出價紀錄，保障結單與指派)
+  // 備援儲存：依實際 GPS 座標以 Haversine 計算與上車點距離（公里），不再寫死 1.5km
+  const memOrder = memoryOrders.get(params.orderId);
+  let computedDistanceKm = 1.5;
+  if (
+    memOrder &&
+    memOrder.pickup_lat != null &&
+    memOrder.pickup_lng != null &&
+    Number.isFinite(params.lat) &&
+    Number.isFinite(params.lng)
+  ) {
+    const meters = calculateHaversineDistance(
+      params.lat,
+      params.lng,
+      Number(memOrder.pickup_lat),
+      Number(memOrder.pickup_lng)
+    );
+    computedDistanceKm = Math.round((meters / 1000) * 1000) / 1000;
+  }
+
   const newBid: DispatchBid = {
     id: 'bid-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6),
     order_id: params.orderId,
     driver_id: params.driverId,
-    distance_to_pickup_km: 1.5,
+    distance_to_pickup_km: computedDistanceKm,
     eta_minutes: params.etaMinutes ?? 5,
     bid_at: new Date(),
   };
@@ -105,7 +138,13 @@ export async function getBidsByOrderId(orderId: string): Promise<DispatchBid[]> 
     }
   }
 
-  return memoryBids.get(orderId) || [];
+  const memList = memoryBids.get(orderId) || [];
+  return [...memList].sort((a, b) => {
+    const distA = a.distance_to_pickup_km ?? Number.POSITIVE_INFINITY;
+    const distB = b.distance_to_pickup_km ?? Number.POSITIVE_INFINITY;
+    if (distA !== distB) return distA - distB;
+    return new Date(a.bid_at).getTime() - new Date(b.bid_at).getTime();
+  });
 }
 
 export async function clearBidsByOrderId(orderId: string): Promise<void> {

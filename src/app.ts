@@ -1195,9 +1195,10 @@ app.post('/api/dispatch/bid', async (req, res) => {
     });
 
     const isInstantWon = Boolean(bid.instantWon);
+    const isFirstBidder = Boolean(bid.isFirstBidder);
 
     console.log(
-      `[Dispatch API] 司機 ${driverName} (${driverId}) 出價成功！預估車程: ${etaMinutes} 分鐘 | 使用補單點數立即結單: ${isInstantWon}`
+      `[Dispatch API] 司機 ${driverName} (${driverId}) 出價成功！預估車程: ${etaMinutes} 分鐘 | 使用補單點數立即結單: ${isInstantWon} | 首位搶單: ${isFirstBidder}`
     );
 
     // 確保接單司機 1:1 OA 具備司機專屬圖文選單
@@ -1207,27 +1208,29 @@ app.post('/api/dispatch/bid', async (req, res) => {
 
     const lineClient = getLineClient();
 
-    // 若非使用補單點數立即結單，才在司機群組發布「系統派單媒合中...」動態
-    // （若已使用補單點數立即結單，onOrderResolved 已直接向 Chat room 推播結單中單卡片與後續流程）
+    // 選項 A：每張訂單僅在「第一位司機」接單時於司機群組推播 1 則「系統 30 秒派單媒合中...」（避免多人搶單洗版與耗額度）
+    // 若已使用補單點數立即結單，或併發期間訂單已被搶走，則不推播「媒合中」
     const driverGroupId = env.DRIVER_GROUP_ID || 'C5179346ac8b2f3312cabe051ca818355';
-    if (driverGroupId && !isInstantWon) {
+    if (driverGroupId && !isInstantWon && isFirstBidder) {
       const order = await getOrderById(orderId);
-      const isRes = order ? isFutureReservation(order) : false;
-      const statusText = isRes
-        ? `🚕【${driverName}】已接單（預約行程），系統派單媒合中...`
-        : `🚕【${driverName}】已接單 (預估 ${etaMinutes} 分鐘抵達)，系統派單媒合中...`;
+      if (!order || order.status === 'dispatching' || order.status === 'pending') {
+        const isRes = order ? isFutureReservation(order) : false;
+        const statusText = isRes
+          ? `🚕 已有司機接單（預約行程），系統 30 秒派單媒合中...`
+          : `🚕 已有司機接單，系統 30 秒派單媒合中...`;
 
-      lineClient.pushMessage({
-        to: driverGroupId,
-        messages: [
-          {
-            type: 'text',
-            text: statusText,
-          },
-        ],
-      }).catch((gErr: any) => {
-        console.warn('[Dispatch API] 推播司機群組接單動態失敗:', gErr.message);
-      });
+        lineClient.pushMessage({
+          to: driverGroupId,
+          messages: [
+            {
+              type: 'text',
+              text: statusText,
+            },
+          ],
+        }).catch((gErr: any) => {
+          console.warn('[Dispatch API] 推播司機群組接單動態失敗:', gErr.message);
+        });
+      }
     }
 
     const updatedDriver = await getDriverProfile(driverId);

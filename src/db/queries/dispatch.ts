@@ -2,7 +2,7 @@ import { query } from '../index.js';
 import { env } from '../../config/env.js';
 import { DriverCandidate } from '../../types/dispatch.js';
 import { getBidsByOrderId } from './bids.js';
-import { updateOrderStatus, getOrderById } from './orders.js';
+import { memoryOrders } from './orders.js';
 
 /**
  * 依據 SPEC 6.2 與 schema.sql (範例 A) 邏輯挑選中單司機：
@@ -56,13 +56,21 @@ export async function findWinnerDriver(orderId: string): Promise<DriverCandidate
     console.warn('[Dispatch DB] PostgreSQL 評選 Winner 失敗，使用備援評選:', err.message);
   }
 
-  // 備援評選 (從 memoryBids 挑選第一位出價者)
+  // 備援評選 (從 memoryBids 依距離最近優先、同距離先出價優先挑選)
   const bids = await getBidsByOrderId(orderId);
   if (bids.length === 0) return null;
 
+  const sortedBids = [...bids].sort((a, b) => {
+    const distA = a.distance_to_pickup_km ?? Number.POSITIVE_INFINITY;
+    const distB = b.distance_to_pickup_km ?? Number.POSITIVE_INFINITY;
+    if (distA !== distB) return distA - distB;
+    return new Date(a.bid_at).getTime() - new Date(b.bid_at).getTime();
+  });
+
+  const best = sortedBids[0];
   return {
-    driver_id: bids[0].driver_id,
-    distance_meters: (bids[0].distance_to_pickup_km || 1.5) * 1000,
+    driver_id: best.driver_id,
+    distance_meters: (best.distance_to_pickup_km ?? 1.5) * 1000,
     has_long_ride_priority: false,
   };
 }
@@ -87,21 +95,42 @@ export async function atomicallyAssignDriver(
     `;
 
     const res = await query(sql, [winnerDriverId, orderId]);
-    if (res && typeof res.rowCount === 'number' && res.rowCount === 1) {
-      const cached = await getOrderById(orderId);
-      if (cached) {
-        cached.status = 'accepted';
-        cached.driver_id = winnerDriverId;
-        cached.accepted_at = new Date();
+    if (res && typeof res.rowCount === 'number') {
+      if (res.rowCount === 1) {
+        // 同步更新記憶體快取（不 await DB 讀取，避免併發視窗）
+        const cached = memoryOrders.get(orderId);
+        if (cached) {
+          cached.status = 'accepted';
+          cached.driver_id = winnerDriverId;
+          cached.accepted_at = new Date();
+        }
+        return true;
       }
-      return true;
+
+      // rowCount === 0：DB 已正常執行原子鎖。
+      // 若記憶體中不存在該訂單，或訂單存在於 DB（已被其他司機承接/取消），嚴格回傳 false 防止雙重指派。
+      const memOrder = memoryOrders.get(orderId);
+      if (!memOrder) {
+        return false;
+      }
+      try {
+        const checkRes = await query<{ status: string }>('SELECT status FROM orders WHERE id = $1;', [orderId]);
+        if (checkRes && checkRes.rows && checkRes.rows.length > 0) {
+          memOrder.status = checkRes.rows[0].status as any;
+          return false;
+        }
+      } catch {
+        // 安全降級：DB 查詢瞬間異常時寧可拒絕，絕不允許雙重指派
+        return false;
+      }
+      // 僅在 DB 確認完全查無此訂單（純記憶體模擬訂單）時，才允許走下方同步記憶體指派
     }
   } catch (err: any) {
     console.warn('[Dispatch DB] 原子指派資料庫執行失敗，切換記憶體模式:', err.message);
   }
 
-  // 若資料庫受影響行數為 0 或連線失敗，檢查記憶體備援訂單
-  const order = await getOrderById(orderId);
+  // 純記憶體模式：同步檢查並鎖定狀態（單執行緒內無 await，確保嚴格互斥）
+  const order = memoryOrders.get(orderId);
   if (order && (order.status === 'dispatching' || order.status === 'pending')) {
     order.status = 'accepted';
     order.driver_id = winnerDriverId;
@@ -124,15 +153,30 @@ export async function markOrderNoDriver(orderId: string): Promise<boolean> {
       `;
 
       const res = await query(sql, [orderId]);
-      if ((res.rowCount ?? 0) === 1) {
-        return true;
+      if (typeof res.rowCount === 'number') {
+        if (res.rowCount === 1) {
+          const cached = memoryOrders.get(orderId);
+          if (cached) cached.status = 'no_driver';
+          return true;
+        }
+        const memOrder = memoryOrders.get(orderId);
+        if (!memOrder) return false;
+        try {
+          const checkRes = await query<{ status: string }>('SELECT status FROM orders WHERE id = $1;', [orderId]);
+          if (checkRes && checkRes.rows && checkRes.rows.length > 0) {
+            memOrder.status = checkRes.rows[0].status as any;
+            return false;
+          }
+        } catch {
+          return false;
+        }
       }
     } catch {
       // fallback
     }
   }
 
-  const order = await getOrderById(orderId);
+  const order = memoryOrders.get(orderId);
   if (order && order.status === 'dispatching') {
     order.status = 'no_driver';
     return true;

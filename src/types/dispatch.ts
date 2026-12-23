@@ -53,6 +53,7 @@ export interface DispatchBid {
   eta_minutes?: number | null;
   used_compensation_point?: boolean;
   instantWon?: boolean;
+  isFirstBidder?: boolean;
   bid_at: Date;
 }
 

@@ -90,6 +90,7 @@ export class DispatchEngine {
       MAX_DISPATCH_WINDOW_SECONDS
     );
     this.orderWindowDurations.set(orderId, duration);
+    this.notifiedFirstBidderOrders.delete(orderId);
 
     // 使用 MemoryDispatchTimer 精準的 Node.js setTimeout 計時
     await this.scheduleWindowTimer(orderId, duration);
@@ -123,52 +124,71 @@ export class DispatchEngine {
 
     // 需求：當使用補單點數的司機喊單的當下，就立即結單指派（不用再等 30 秒規則），Chat room 直接進入接單後流程
     if (params.useCompensationPoint) {
-      console.log(`[DispatchEngine] ⚡ 司機 ${params.driverId} 使用補單點數搶單 (訂單: ${params.orderId})，立即取消 30 秒視窗並直接結單指派！`);
-      this.orderWindowDurations.delete(params.orderId);
-      this.notifiedFirstBidderOrders.delete(params.orderId);
-      await this.timer.cancelWindow(params.orderId);
+      // 先佔位避免同毫秒併發進來的其他司機重複推播「首位司機接單」通知給乘客與群組
+      this.notifiedFirstBidderOrders.add(params.orderId);
 
       const assigned = await atomicallyAssignDriver(params.orderId, params.driverId);
-      if (assigned) {
-        await consumeDriverCompensationPoint(params.driverId);
-        const bids = await getBidsByOrderId(params.orderId);
-        const result: DispatchWinnerResult = {
-          orderId: params.orderId,
-          status: 'assigned',
-          winnerDriverId: params.driverId,
-          distanceMeters: (bid.distance_to_pickup_km || 1.5) * 1000,
-          hasPriority: true,
-          usedCompensationPoint: true,
-          totalBidsCount: Math.max(1, bids.length),
-        };
+      if (!assigned) {
+        // 併發搶輸：嚴格拋錯回傳 400，絕不扣點、絕不偽裝 HTTP 200 或再推播「媒合中」
+        throw new Error(`此訂單已由其他司機中單承接 (Order is not in dispatching state: accepted)`);
+      }
 
-        if (this.onOrderResolved) {
-          try {
-            await this.onOrderResolved(result);
-          } catch (err: any) {
-            console.error('[DispatchEngine] 補單點數立即結單 onOrderResolved 執行失敗:', err.message);
-          }
+      console.log(`[DispatchEngine] ⚡ 司機 ${params.driverId} 使用補單點數搶單 (訂單: ${params.orderId})，立即取消 30 秒視窗並直接結單指派！`);
+      this.orderWindowDurations.delete(params.orderId);
+      await this.timer.cancelWindow(params.orderId);
+      await consumeDriverCompensationPoint(params.driverId);
+
+      const bids = await getBidsByOrderId(params.orderId);
+      const result: DispatchWinnerResult = {
+        orderId: params.orderId,
+        status: 'assigned',
+        winnerDriverId: params.driverId,
+        distanceMeters: (bid.distance_to_pickup_km ?? 1.5) * 1000,
+        hasPriority: true,
+        usedCompensationPoint: true,
+        totalBidsCount: Math.max(1, bids.length),
+      };
+
+      if (this.onOrderResolved) {
+        try {
+          await this.onOrderResolved(result);
+        } catch (err: any) {
+          console.error('[DispatchEngine] 補單點數立即結單 onOrderResolved 執行失敗:', err.message);
         }
-
-        return {
-          ...bid,
-          used_compensation_point: true,
-          instantWon: true,
-        };
       }
+
+      return {
+        ...bid,
+        used_compensation_point: true,
+        instantWon: true,
+        isFirstBidder: false,
+      };
     }
 
-    // 當有第一位司機出價接單時，觸發 onFirstBidder (保證每張訂單僅觸發一次)
-    if (this.onFirstBidder && !this.notifiedFirstBidderOrders.has(params.orderId)) {
+    // 非補單點數出價：寫入後再次確認訂單未被同毫秒的補單點數搶先結單
+    const latestOrder = await getOrderById(params.orderId);
+    if (latestOrder && latestOrder.status !== 'dispatching' && latestOrder.status !== 'pending') {
+      throw new Error(`此訂單已由其他司機中單承接 (Order is not in dispatching state: ${latestOrder.status})`);
+    }
+
+    // 同步判定首位出價司機 (保證每張訂單在併發與連點下皆嚴格僅觸發一次)
+    let isFirstBidder = false;
+    if (!this.notifiedFirstBidderOrders.has(params.orderId)) {
       this.notifiedFirstBidderOrders.add(params.orderId);
-      try {
-        await this.onFirstBidder(params.orderId, params.driverId);
-      } catch (fbErr: any) {
-        console.warn(`[DispatchEngine] onFirstBidder 回調執行失敗:`, fbErr.message);
+      isFirstBidder = true;
+      if (this.onFirstBidder) {
+        try {
+          await this.onFirstBidder(params.orderId, params.driverId);
+        } catch (fbErr: any) {
+          console.warn(`[DispatchEngine] onFirstBidder 回調執行失敗:`, fbErr.message);
+        }
       }
     }
 
-    return bid;
+    return {
+      ...bid,
+      isFirstBidder,
+    };
   }
 
   /**
@@ -180,6 +200,7 @@ export class DispatchEngine {
     if (order && order.status !== 'dispatching') {
       console.log(`[DispatchEngine] Order ${orderId} 狀態為 '${order.status}'，停止結算與延時。`);
       this.orderWindowDurations.delete(orderId);
+      this.notifiedFirstBidderOrders.delete(orderId);
       await this.timer.cancelWindow(orderId);
       return {
         orderId,
@@ -222,6 +243,7 @@ export class DispatchEngine {
     }
 
     this.orderWindowDurations.delete(orderId);
+    this.notifiedFirstBidderOrders.delete(orderId);
     await this.timer.cancelWindow(orderId);
 
     // 原子指派：UPDATE orders SET status='accepted', driver_id=$1 WHERE id=$2 AND status='dispatching'
