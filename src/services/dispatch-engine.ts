@@ -176,6 +176,17 @@ export class DispatchEngine {
     if (!this.notifiedFirstBidderOrders.has(params.orderId)) {
       this.notifiedFirstBidderOrders.add(params.orderId);
       isFirstBidder = true;
+
+      // 若該訂單尚未啟動 30 秒倒數視窗（例如模擬測試單，或伺服器重啟後仍在 dispatching 的預約單/即時單），
+      // 收到第一位司機出價時自動補啟結算計時器，避免訂單永遠卡在媒合中不結單
+      const hasActiveTimer = await this.timer.isWindowActive(params.orderId);
+      if (!hasActiveTimer) {
+        const duration = this.orderWindowDurations.get(params.orderId) ?? this.windowDurationSeconds;
+        this.orderWindowDurations.set(params.orderId, duration);
+        await this.scheduleWindowTimer(params.orderId, duration);
+        console.log(`[DispatchEngine] ⏰ 訂單 ${params.orderId} 尚未啟動結算計時器，收到出價時自動補啟 ${duration} 秒倒數視窗`);
+      }
+
       if (this.onFirstBidder) {
         try {
           await this.onFirstBidder(params.orderId, params.driverId);

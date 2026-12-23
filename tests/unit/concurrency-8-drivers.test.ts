@@ -264,4 +264,59 @@ describe('8-Driver High-Concurrency Dispatch Tests', () => {
 
     await engine.close();
   });
+
+  it('情境 5：未啟動計時器的預約單（模擬單或重啟後訂單）收到出價時應自動補啟倒數視窗並準時結單通知', async () => {
+    vi.useFakeTimers();
+    const orderId = 'test-res-auto-timer-' + Date.now();
+    createdOrderIds.push(orderId);
+    memoryOrders.set(orderId, {
+      id: orderId,
+      customer_id: 'mock_cust_res',
+      service_type: 'city',
+      pickup_address: '板橋大遠百',
+      pickup_lat: 25.0135,
+      pickup_lng: 121.4665,
+      dropoff_address: '內湖科技園區',
+      passenger_count: 2,
+      scheduled_time: new Date(Date.now() + 3 * 60 * 60 * 1000),
+      status: 'dispatching',
+      created_at: new Date(),
+    });
+
+    vi.spyOn(db, 'query').mockRejectedValue(new Error('DB_OFFLINE'));
+    const onOrderResolved = vi.fn().mockResolvedValue(undefined);
+    const engine = new DispatchEngine({
+      timer,
+      windowDurationSeconds: 5,
+      onOrderResolved,
+    });
+
+    // 確認一開始確實沒有計時器
+    expect(timer.isWindowActive(orderId)).toBe(false);
+
+    await engine.submitBid({
+      orderId,
+      driverId: 'c_d6',
+      lat: 25.014,
+      lng: 121.467,
+      etaMinutes: 5,
+    });
+
+    // 收到出價後應自動補啟計時器
+    expect(timer.isWindowActive(orderId)).toBe(true);
+
+    // 快轉 5 秒，應自動結單並觸發 onOrderResolved 通知中單司機
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(onOrderResolved).toHaveBeenCalledTimes(1);
+    expect(onOrderResolved).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderId,
+        status: 'assigned',
+        winnerDriverId: 'c_d6',
+      })
+    );
+
+    await engine.close();
+    vi.useRealTimers();
+  });
 });

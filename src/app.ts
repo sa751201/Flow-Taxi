@@ -77,7 +77,11 @@ export const dispatchEngine = new DispatchEngine({
     try {
       console.log(`[Dispatch] 收到第一位司機接單 (訂單: ${orderId}, 司機: ${driverId})，立即通知乘客 1:1 OA...`);
       const order = await getOrderById(orderId);
-      if (order && order.customer_id) {
+      const isMockCustomer = Boolean(
+        order?.customer_id &&
+        (order.customer_id.startsWith('mock_') || order.customer_id === 'UNKNOWN_CUSTOMER')
+      );
+      if (order && order.customer_id && !isMockCustomer) {
         const lineClient = getLineClient();
         await lineClient.pushMessage({
           to: order.customer_id,
@@ -130,56 +134,66 @@ export const dispatchEngine = new DispatchEngine({
             await markReservationAwaitingDriverAck(order.id);
           }
 
-          // 1. 1:1 推播給乘客 (預約單 vs 即時單)
-          if (order.customer_id) {
-            if (isReservation) {
-              const resFlex = createPassengerReservationConfirmedFlexMessage({
-                orderId: order.id,
-                scheduledTimeText: scheduledText,
-                pickupAddress: order.pickup_address,
-                dropoffAddress: order.dropoff_address,
-                driverName,
-                carBrand: driver.car_brand || 'TOYOTA',
-                plateNumber: driver.plate_number || '---',
-                carColor: driver.car_color || '黑色',
-                estimatedFare: order.fare,
-              });
+          // 1. 1:1 推播給乘客 (預約單 vs 即時單) — 獨立 try/catch 確保就算乘客封鎖 OA 或為模擬單，也不會中斷司機群組與司機 1:1 OA 通知
+          const isMockCustomer = Boolean(
+            order.customer_id &&
+            (order.customer_id.startsWith('mock_') || order.customer_id === 'UNKNOWN_CUSTOMER')
+          );
+          if (order.customer_id && !isMockCustomer) {
+            try {
+              if (isReservation) {
+                const resFlex = createPassengerReservationConfirmedFlexMessage({
+                  orderId: order.id,
+                  scheduledTimeText: scheduledText,
+                  pickupAddress: order.pickup_address,
+                  dropoffAddress: order.dropoff_address,
+                  driverName,
+                  carBrand: driver.car_brand || 'TOYOTA',
+                  plateNumber: driver.plate_number || '---',
+                  carColor: driver.car_color || '黑色',
+                  estimatedFare: order.fare,
+                });
 
-              await lineClient.pushMessage({
-                to: order.customer_id,
-                messages: [
-                  {
-                    type: 'text',
-                    text: `🎉【預約成功】已為您安排優質司機承接您的預約行程！\n📅 預約乘車時間：${scheduledText}\n📍 上車地點：${order.pickup_address}\n\n⏰ 請於約定時間準時搭車，系統將於【用車前 1 小時】再次發送貼心搭車提醒！✨`,
-                  },
-                  resFlex,
-                ],
-              });
-              console.log(`[Dispatch] ✅ 成功推播預約確認資訊至乘客 1:1 OA: ${order.customer_id}`);
-            } else {
-              const assignedFlex = createDriverAssignedFlexMessage({
-                driverName: driver.display_name || '優質司機',
-                carBrand: driver.car_brand || 'TOYOTA',
-                plateNumber: driver.plate_number || '---',
-                carColor: driver.car_color || '黑色',
-                etaMinutes,
-                notes: driver.notes || '🚭 禁菸 🚯 禁食 🤮 嘔吐加收3000',
-              });
+                await lineClient.pushMessage({
+                  to: order.customer_id,
+                  messages: [
+                    {
+                      type: 'text',
+                      text: `🎉【預約成功】已為您安排優質司機承接您的預約行程！\n📅 預約乘車時間：${scheduledText}\n📍 上車地點：${order.pickup_address}\n\n⏰ 請於約定時間準時搭車，系統將於【用車前 1 小時】再次發送貼心搭車提醒！✨`,
+                    },
+                    resFlex,
+                  ],
+                });
+                console.log(`[Dispatch] ✅ 成功推播預約確認資訊至乘客 1:1 OA: ${order.customer_id}`);
+              } else {
+                const assignedFlex = createDriverAssignedFlexMessage({
+                  driverName: driver.display_name || '優質司機',
+                  carBrand: driver.car_brand || 'TOYOTA',
+                  plateNumber: driver.plate_number || '---',
+                  carColor: driver.car_color || '黑色',
+                  etaMinutes,
+                  notes: driver.notes || '🚭 禁菸 🚯 禁食 🤮 嘔吐加收3000',
+                });
 
-              await lineClient.pushMessage({
-                to: order.customer_id,
-                messages: [
-                  {
-                    type: 'text',
-                    text: '🎉 已為您成功媒合到最適合的優質司機！司機正前往接送您：',
-                  },
-                  assignedFlex,
-                ],
-              });
-              console.log(`[Dispatch] ✅ 成功推播中單資訊至乘客 1:1 OA: ${order.customer_id}`);
+                await lineClient.pushMessage({
+                  to: order.customer_id,
+                  messages: [
+                    {
+                      type: 'text',
+                      text: '🎉 已為您成功媒合到最適合的優質司機！司機正前往接送您：',
+                    },
+                    assignedFlex,
+                  ],
+                });
+                console.log(`[Dispatch] ✅ 成功推播中單資訊至乘客 1:1 OA: ${order.customer_id}`);
+              }
+            } catch (custErr: any) {
+              console.warn(`[Dispatch] ⚠️ 推播乘客 1:1 OA (${order.customer_id}) 失敗（繼續通知司機）:`, custErr.message);
             }
+          } else if (isMockCustomer) {
+            console.log(`[Dispatch] ℹ️ 測試模擬單 (${order.id})，略過乘客推播，直接通知司機群組與中單司機 1:1 OA`);
           } else {
-            console.warn(`[Dispatch] ⚠️ 訂單 ${order.id} 沒有 customer_id，無法推播乘客！`);
+            console.warn(`[Dispatch] ⚠️ 訂單 ${order.id} 沒有 customer_id，略過推播乘客，繼續通知司機！`);
           }
 
           // 2. 在司機群組通知中單結果（只提示是誰接到單，下方 ghost button 先透過 LIFF 驗證是否為接單司機，非接單司機彈窗提示未接單）
