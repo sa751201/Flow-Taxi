@@ -61,6 +61,7 @@ import {
   seedMockOrders,
   purgeMockOrders,
   simulateThreeInstantOrders,
+  simulateTestMixOrders,
 } from './services/mock-orders-manager.js';
 
 import { middleware, webhook, messagingApi } from '@line/bot-sdk';
@@ -1400,6 +1401,20 @@ app.post(['/api/mock-orders/simulate-instant', '/api/admin/mock-orders/simulate-
       success: true,
       ...result,
       message: `已成功建立 3 筆模擬即時單${result.pushedToLine ? '並推送至 LINE 司機群組' : ''}！`,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post(['/api/mock-orders/simulate-mix', '/api/admin/mock-orders/simulate-mix'], async (req, res) => {
+  try {
+    const pushToLine = req.body?.pushToLine !== false;
+    const result = await simulateTestMixOrders(pushToLine);
+    res.json({
+      success: true,
+      ...result,
+      message: `已成功建立 3 筆綜合測試單（1 即時 / 1 一般預約 / 1 機場預約）${result.pushedToLine ? '並推送至 LINE 司機群組' : ''}！`,
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message });

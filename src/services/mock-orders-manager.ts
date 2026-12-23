@@ -241,7 +241,8 @@ export async function purgeMockOrders(force: boolean = true): Promise<number> {
       ord.note?.includes(LEGACY_MOCK_TAG) ||
       id.startsWith('mock-261112-') ||
       id.startsWith('mock-test-') ||
-      id.startsWith('mock-instant-')
+      id.startsWith('mock-instant-') ||
+      id.startsWith('mock-mix-')
     ) {
       memoryOrders.delete(id);
       count++;
@@ -252,7 +253,7 @@ export async function purgeMockOrders(force: boolean = true): Promise<number> {
   if (env.DATABASE_URL) {
     try {
       const res = await query(
-        "DELETE FROM orders WHERE note LIKE '%[MOCK_SIMULATION_20261112]%' OR note LIKE '%[MOCK_SIMULATION_TEST]%' OR id LIKE 'mock-261112-%' OR id LIKE 'mock-test-%' OR id LIKE 'mock-instant-%' RETURNING id;"
+        "DELETE FROM orders WHERE note LIKE '%[MOCK_SIMULATION_20261112]%' OR note LIKE '%[MOCK_SIMULATION_TEST]%' OR id LIKE 'mock-261112-%' OR id LIKE 'mock-test-%' OR id LIKE 'mock-instant-%' OR id LIKE 'mock-mix-%' RETURNING id;"
       );
       if (res.rowCount) count = Math.max(count, res.rowCount);
     } catch (e: any) {
@@ -425,6 +426,229 @@ export async function simulateThreeInstantOrders(pushToLine: boolean = true): Pr
       id: o.id,
       pickup: o.pickup_address,
       dropoff: o.dropoff_address,
+      fare: o.fare,
+    })),
+    pushedToLine,
+  };
+}
+
+function formatTaipeiDateTime(date: Date): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Taipei',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value || '00';
+  return `${get('year')}/${get('month')}/${get('day')} ${get('hour')}:${get('minute')}`;
+}
+
+/**
+ * 模擬 3 筆綜合測試單：1 即時單 + 1 一般預約單 + 1 機場預約單（寫入 DB + 記憶體，並推送至 LINE 司機群組）
+ */
+export async function simulateTestMixOrders(pushToLine: boolean = true): Promise<{
+  orders: Array<{
+    id: string;
+    category: 'instant' | 'reservation' | 'airport';
+    pickup: string;
+    dropoff: string | null;
+    scheduledTimeText: string | null;
+    fare: number | null;
+  }>;
+  pushedToLine: boolean;
+}> {
+  const suffix = Date.now().toString().slice(-4);
+  const now = Date.now();
+  const reserveDate = new Date(now + 3 * 60 * 60 * 1000);
+  reserveDate.setMinutes(0, 0, 0);
+  const airportDate = new Date(now + 6 * 60 * 60 * 1000);
+  airportDate.setMinutes(30, 0, 0);
+
+  const reserveTimeStr = formatTaipeiDateTime(reserveDate);
+  const airportTimeStr = formatTaipeiDateTime(airportDate);
+
+  const mixDefs: Array<
+    MockOrderDefinition & {
+      category: 'instant' | 'reservation' | 'airport';
+      cleanNote?: string;
+      scheduledTimeText?: string;
+      airportTransferType?: string;
+      flightNumber?: string;
+      luggage?: string;
+    }
+  > = [
+    {
+      id: `mock-mix-${suffix}-instant`,
+      category: 'instant',
+      customer_id: 'mock_mix_cust_instant',
+      service_type: 'city',
+      pickup_address: '台北101 (台北市信義區信義路五段7號松智路大門)',
+      pickup_lat: 25.0339,
+      pickup_lng: 121.5644,
+      dropoff_address: '台北車站 (台北市中正區北平西路3號東三門)',
+      dropoff_lat: 25.0478,
+      dropoff_lng: 121.5170,
+      passenger_count: 2,
+      distance_km: 6.1,
+      fare: 250,
+      scheduled_time: null,
+      note: `⚡ 即時 · 大門車道口招手等候 ${MOCK_ORDER_TAG}`,
+      cleanNote: '大門車道口招手等候',
+    },
+    {
+      id: `mock-mix-${suffix}-reserve`,
+      category: 'reservation',
+      customer_id: 'mock_mix_cust_reserve',
+      service_type: 'city',
+      pickup_address: '板橋大遠百 (新北市板橋區新站路28號大門)',
+      pickup_lat: 25.0135,
+      pickup_lng: 121.4665,
+      dropoff_address: '內湖科技園區 (台北市內湖區瑞光路513巷22弄)',
+      dropoff_lat: 25.0797,
+      dropoff_lng: 121.5753,
+      passenger_count: 2,
+      distance_km: 15.8,
+      fare: 490,
+      scheduled_time: reserveDate,
+      scheduledTimeText: reserveTimeStr,
+      note: `📅 預約: ${reserveTimeStr} · 商務會議請準時抵達 ${MOCK_ORDER_TAG}`,
+      cleanNote: '商務會議請準時抵達',
+    },
+    {
+      id: `mock-mix-${suffix}-airport`,
+      category: 'airport',
+      customer_id: 'mock_mix_cust_airport',
+      service_type: 'airport',
+      pickup_address: '台北晶華酒店 (台北市中山區中山北路二段39巷3號)',
+      pickup_lat: 25.0537,
+      pickup_lng: 121.5245,
+      dropoff_address: '桃園國際機場 第二航廈 (桃園市大園區航站南路9號出境大廳)',
+      dropoff_lat: 25.0797,
+      dropoff_lng: 121.2342,
+      passenger_count: 3,
+      distance_km: 41.5,
+      fare: 1200,
+      scheduled_time: airportDate,
+      scheduledTimeText: airportTimeStr,
+      airportTransferType: '送機',
+      flightNumber: 'BR871',
+      luggage: '3件 (2件28吋+1件20吋登機箱)',
+      note: `✈️ 機場預約(送機) · 📅 預約: ${airportTimeStr} · ✈️ 航班: BR871 · 🧳 行李: 3件 (2件28吋+1件20吋登機箱) · 請協助搬運行李 ${MOCK_ORDER_TAG}`,
+      cleanNote: '請協助搬運行李',
+    },
+  ];
+
+  // 1. 寫入記憶體
+  for (const ord of mixDefs) {
+    memoryOrders.set(ord.id, {
+      id: ord.id,
+      customer_id: ord.customer_id,
+      service_type: ord.service_type,
+      pickup_address: ord.pickup_address,
+      pickup_lat: ord.pickup_lat,
+      pickup_lng: ord.pickup_lng,
+      dropoff_address: ord.dropoff_address || undefined,
+      dropoff_lat: ord.dropoff_lat,
+      dropoff_lng: ord.dropoff_lng,
+      passenger_count: ord.passenger_count,
+      distance_km: ord.distance_km || undefined,
+      fare: ord.fare || undefined,
+      scheduled_time: ord.scheduled_time,
+      note: ord.note,
+      status: 'dispatching',
+      created_at: new Date(),
+    });
+  }
+
+  // 2. 寫入 PostgreSQL
+  if (env.DATABASE_URL) {
+    try {
+      for (const ord of mixDefs) {
+        const sql = `
+          INSERT INTO orders (
+            id, customer_id, service_type, pickup_address, pickup_geog,
+            dropoff_address, dropoff_geog, passenger_count, distance_km, fare,
+            scheduled_time, note, status, created_at
+          ) VALUES (
+            $1, $2, $3, $4,
+            ST_SetSRID(ST_MakePoint($5, $6), 4326)::geography,
+            $7,
+            CASE WHEN $8::float IS NOT NULL AND $9::float IS NOT NULL THEN ST_SetSRID(ST_MakePoint($8, $9), 4326)::geography ELSE NULL END,
+            $10, $11, $12, $13, $14, 'dispatching', NOW()
+          );
+        `;
+        await query(sql, [
+          ord.id,
+          ord.customer_id,
+          ord.service_type,
+          ord.pickup_address,
+          ord.pickup_lng,
+          ord.pickup_lat,
+          ord.dropoff_address,
+          ord.dropoff_lng ?? null,
+          ord.dropoff_lat ?? null,
+          ord.passenger_count,
+          ord.distance_km,
+          ord.fare,
+          ord.scheduled_time,
+          ord.note,
+        ]);
+      }
+    } catch (e: any) {
+      console.warn('[Mock Manager] 寫入 3 筆綜合測試單至 DB 失敗:', e.message);
+    }
+  }
+
+  // 3. 推播 3 張 Flex Message 至 LINE 司機群組
+  let pushedToLine = false;
+  if (pushToLine) {
+    const targetGroupId = env.DRIVER_GROUP_ID || 'C5179346ac8b2f3312cabe051ca818355';
+    if (targetGroupId) {
+      try {
+        const lineClient = getLineClient();
+        const flexMessages = mixDefs.map((ord) => {
+          const bidUrl = env.LIFF_ID
+            ? `https://liff.line.me/${env.LIFF_ID}/driver/bid?orderId=${ord.id}`
+            : `https://flow-taxi-production.up.railway.app/driver/bid?orderId=${ord.id}`;
+          return createGroupDispatchOrderFlexMessage({
+            orderId: ord.id,
+            pickupAddress: ord.pickup_address,
+            dropoffAddress: ord.dropoff_address,
+            passengerCount: ord.passenger_count,
+            scheduledTimeText: ord.scheduledTimeText,
+            isReservation: ord.category !== 'instant',
+            serviceType: ord.service_type,
+            airportTransferType: ord.airportTransferType,
+            flightNumber: ord.flightNumber,
+            luggage: ord.luggage,
+            note: ord.cleanNote,
+            estimatedFare: ord.fare,
+            distanceKm: ord.distance_km ?? undefined,
+            bidUrl,
+          });
+        });
+        await lineClient.pushMessage({
+          to: targetGroupId,
+          messages: flexMessages,
+        });
+        pushedToLine = true;
+        console.log('[Mock Manager] ✅ 已將 3 筆綜合測試單（即時+預約+機場預約）推送至 LINE 司機群組！');
+      } catch (e: any) {
+        console.warn('[Mock Manager] 推送 3 筆綜合測試單至 LINE 失敗:', e.message);
+      }
+    }
+  }
+
+  return {
+    orders: mixDefs.map((o) => ({
+      id: o.id,
+      category: o.category,
+      pickup: o.pickup_address,
+      dropoff: o.dropoff_address,
+      scheduledTimeText: o.scheduledTimeText || null,
       fare: o.fare,
     })),
     pushedToLine,
