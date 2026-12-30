@@ -10,6 +10,7 @@ import {
   getActiveOrderByDriverId,
   getScheduledOrdersByDriverId,
   updateOrderStatus,
+  updateOrderNote,
   markDriverArrived,
   markReservationAwaitingDriverAck,
   getOrderDefaultFare,
@@ -843,6 +844,67 @@ app.post('/api/driver/trip-action', async (req, res) => {
         success: true,
         compensationPoints: newPoints,
         message: `已回報「客人未出現」並取消訂單！系統已自動為您補償 +1 點【補單點數】（目前可用：${newPoints} 點）！`,
+      });
+    } else if (action === 'driver_cancel') {
+      // 司機媒合成功後主動取消訂單：標記取消、紀錄違約取消罰款 $100、通知乘客與幹部群組
+      await updateOrderStatus(orderId, 'cancelled');
+      const penaltyTag = '[司機取消罰款: $100]';
+      const nextNote = order.note
+        ? (order.note.includes(penaltyTag) ? order.note : `${order.note} ${penaltyTag}`)
+        : penaltyTag;
+      try {
+        await updateOrderNote(orderId, nextNote);
+      } catch {
+        // ignore note update error
+      }
+
+      const targetDriverId = driverId || order.driver_id;
+      const driverProfile = targetDriverId ? await getDriverProfile(targetDriverId) : undefined;
+      const driverName = driverProfile?.display_name || '接單司機';
+
+      if (customerId) {
+        endCustomerChatSession(customerId);
+      }
+      if (targetDriverId) {
+        clearDriverChatSession(targetDriverId);
+      }
+
+      if (canPushToCustomer) {
+        try {
+          await lineClient.pushMessage({
+            to: customerId,
+            messages: [
+              {
+                type: 'text',
+                text: `⚠️ 很抱歉，原接單司機因故臨時取消本趟行程（訂單 #${order.id.slice(-4)}）。如需重新叫車請直接回覆上車地點，造成不便敬請見諒。`,
+              },
+            ],
+          });
+        } catch (pushErr: any) {
+          console.warn('[Trip Action driver_cancel] 推播乘客取消通知失敗:', pushErr.message);
+        }
+      }
+
+      if (env.ADMIN_GROUP_ID) {
+        try {
+          await lineClient.pushMessage({
+            to: env.ADMIN_GROUP_ID,
+            messages: [
+              {
+                type: 'text',
+                text: `⚠️【司機媒合後取消通知】\n司機：${driverName}${driverProfile?.plate_number ? ` (${driverProfile.plate_number})` : ''}\n訂單：#${order.id.slice(-4)}\n上車：${order.pickup_address}\n處置：已取消訂單並紀錄罰款 $100`,
+              },
+            ],
+          });
+        } catch (adminErr: any) {
+          console.warn('[Trip Action driver_cancel] 推播幹部群組失敗:', adminErr.message);
+        }
+      }
+
+      return res.json({
+        success: true,
+        penaltyAmount: 100,
+        message: '已取消本筆訂單（已紀錄違約取消罰款 $100）。',
       });
     } else if (action === 'completed') {
       // 司機回報乘客下車 (結單)

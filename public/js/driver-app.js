@@ -1171,7 +1171,7 @@
   let lastOrdersRenderKey = '';
 
   function isAnyOverlayModalOpen() {
-    const ids = ['order-filter-modal', 'order-sort-modal', 'home-location-modal'];
+    const ids = ['order-filter-modal', 'order-sort-modal', 'home-location-modal', 'driver-cancel-order-modal'];
     return ids.some((id) => {
       const el = document.getElementById(id);
       return el && !el.classList.contains('hidden');
@@ -1929,6 +1929,108 @@
     if (navBtn) {
       navBtn.onclick = handleFullScreenNav;
     }
+
+    // 進行中卡片底部向下箭頭：展開 / 收合第三顆「取消訂單」按鈕
+    const moreToggleBtn = document.getElementById('btn-active-card-more-toggle');
+    const morePanel = document.getElementById('active-card-more-panel');
+    const moreChevron = document.getElementById('active-card-more-chevron');
+    const cancelOrderBtn = document.getElementById('btn-active-card-cancel');
+
+    if (morePanel && morePanel.dataset.orderId !== order.id) {
+      morePanel.classList.add('hidden');
+      morePanel.dataset.orderId = order.id || '';
+      if (moreChevron) moreChevron.classList.remove('rotate-180');
+      if (moreToggleBtn) moreToggleBtn.setAttribute('aria-expanded', 'false');
+    }
+
+    if (moreToggleBtn && morePanel) {
+      moreToggleBtn.onclick = () => {
+        const isHidden = morePanel.classList.toggle('hidden');
+        if (moreChevron) moreChevron.classList.toggle('rotate-180', !isHidden);
+        moreToggleBtn.setAttribute('aria-expanded', String(!isHidden));
+      };
+    }
+
+    if (cancelOrderBtn) {
+      cancelOrderBtn.onclick = () => openDriverCancelOrderModal(order);
+    }
+  }
+
+  let pendingCancelOrder = null;
+
+  function openDriverCancelOrderModal(order) {
+    if (!order || !order.id) return;
+    pendingCancelOrder = order;
+    const modal = document.getElementById('driver-cancel-order-modal');
+    if (modal) {
+      modal.classList.remove('hidden');
+    }
+  }
+
+  function closeDriverCancelOrderModal() {
+    pendingCancelOrder = null;
+    const modal = document.getElementById('driver-cancel-order-modal');
+    if (modal) {
+      modal.classList.add('hidden');
+    }
+  }
+
+  async function confirmDriverCancelOrder() {
+    const targetOrder = pendingCancelOrder;
+    if (!targetOrder || !targetOrder.id) {
+      closeDriverCancelOrderModal();
+      return;
+    }
+
+    const confirmBtn = document.getElementById('btn-confirm-driver-cancel');
+    if (confirmBtn) confirmBtn.disabled = true;
+
+    const driverId = currentDriver.userId || currentDriver.plateNumber || localStorage.getItem('flow_taxi_driver_id') || 'driver_guest';
+    try {
+      const res = await fetch('/api/driver/trip-action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId: targetOrder.id,
+          driverId,
+          action: 'driver_cancel',
+        }),
+      });
+      const result = await res.json();
+      if (!res.ok) {
+        alert(`取消失敗: ${result.error || '伺服器錯誤'}`);
+        return;
+      }
+
+      closeDriverCancelOrderModal();
+      localStorage.removeItem(`active_trip_stage_${targetOrder.id}`);
+      expandedHistoryOrderIds.delete(targetOrder.id);
+
+      if (activeTrip && activeTrip.id === targetOrder.id) {
+        activeTrip = null;
+        tripStage = 'idle';
+        const activeCard = document.getElementById('active-trip-card');
+        if (activeCard) activeCard.classList.add('hidden');
+      }
+
+      alert(result.message || '已取消該筆訂單。');
+      await Promise.all([fetchActiveTrip(), fetchNearbyOrders(), loadHistoryOrders()]);
+    } catch (e) {
+      alert(`網路異常: ${e.message}`);
+    } finally {
+      if (confirmBtn) confirmBtn.disabled = false;
+    }
+  }
+
+  const btnAbortDriverCancel = document.getElementById('btn-abort-driver-cancel');
+  const btnConfirmDriverCancel = document.getElementById('btn-confirm-driver-cancel');
+  const driverCancelModalOverlay = document.getElementById('driver-cancel-order-modal');
+  if (btnAbortDriverCancel) btnAbortDriverCancel.addEventListener('click', closeDriverCancelOrderModal);
+  if (btnConfirmDriverCancel) btnConfirmDriverCancel.addEventListener('click', confirmDriverCancelOrder);
+  if (driverCancelModalOverlay) {
+    driverCancelModalOverlay.addEventListener('click', (e) => {
+      if (e.target === driverCancelModalOverlay) closeDriverCancelOrderModal();
+    });
   }
 
   function renderActiveTripUi(order) {
@@ -2625,6 +2727,10 @@
                       <span>🚫</span><span>客人未出現（取消並補 1 點）</span>
                     </button>
                   ` : ''}
+                  <button type="button" data-hist-cancel="${escapeHtml(o.id)}"
+                    class="w-full py-2.5 px-3 rounded-2xl bg-rose-600/15 hover:bg-rose-600/30 active:scale-95 text-rose-300 border border-rose-500/45 text-sm font-black transition flex items-center justify-center gap-1.5 cursor-pointer">
+                    <span>取消訂單</span>
+                  </button>
                 </div>
               ` : `
                 <div class="text-xs text-neutral-400 space-y-1">
@@ -2677,6 +2783,14 @@
           const id = btn.getAttribute('data-hist-chat');
           const target = historyOrdersCache.find((o) => o.id === id);
           if (target) openPassengerChatForOrder(target);
+        });
+      });
+      root.querySelectorAll('[data-hist-cancel]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const id = btn.getAttribute('data-hist-cancel');
+          const target = historyOrdersCache.find((o) => o.id === id);
+          if (target) openDriverCancelOrderModal(target);
         });
       });
     };
