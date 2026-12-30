@@ -1,5 +1,5 @@
 import { Order, getActiveOrdersByCustomerId, getOrderById } from '../db/queries/orders.js';
-import { isFutureReservation } from './reservation.js';
+import { isReservationOrder } from './reservation.js';
 import { getDriverById } from '../db/queries/drivers.js';
 import { getLineClient } from './line-client.js';
 
@@ -146,8 +146,7 @@ export async function forwardMessageToDriver(
   if (!order.driver_id) return false;
 
   const lineClient = getLineClient();
-  const shortId = order.id.slice(-4);
-  const isRes = isFutureReservation(order);
+  const isRes = isReservationOrder(order);
   const orderType = isRes ? '📅 預約單' : '⚡ 即時單';
 
   try {
@@ -156,7 +155,7 @@ export async function forwardMessageToDriver(
       messages: [
         {
           type: 'text',
-          text: `💬【乘客留言】（${orderType} #${shortId}）\n\n「${messageText}」\n\n（上車點：${order.pickup_address}）\n可以直接打字回覆乘客喔！`,
+          text: `💬【乘客留言】\n${orderType}｜${order.pickup_address}\n--------------\n「${messageText}」\n--------------\n接單期間可直接打字傳給乘客喔。`,
         },
       ],
     });

@@ -223,17 +223,15 @@ describe('Order Chat & Reservation Reminder Tests', () => {
       expect(pushed).toBe(true);
 
       const mockClient = getLineClient();
-      expect(mockClient.pushMessage).toHaveBeenCalledWith(
-        expect.objectContaining({
-          to: driverId,
-          messages: [
-            expect.objectContaining({
-              type: 'text',
-              text: expect.stringContaining('快到了'),
-            }),
-          ],
-        })
-      );
+      expect(mockClient.pushMessage).toHaveBeenCalledWith({
+        to: driverId,
+        messages: [
+          {
+            type: 'text',
+            text: '💬【乘客留言】\n⚡ 即時單｜內湖高中\n--------------\n「快到了」\n--------------\n接單期間可直接打字傳給乘客喔。',
+          },
+        ],
+      });
     });
   });
 
