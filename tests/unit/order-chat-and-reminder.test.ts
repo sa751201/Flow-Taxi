@@ -39,6 +39,7 @@ import {
 import {
   checkAndSendReservationReminders,
   processReservationLifecycle,
+  processInstantOrderRebroadcast,
   reopenReservationOrder,
 } from '../../src/services/reservation-reminder.js';
 import { formatScheduledTime } from '../../src/services/reservation.js';
@@ -446,6 +447,61 @@ describe('Order Chat & Reservation Reminder Tests', () => {
       const myReservations = await getActiveReservationOrdersByCustomerId(custId);
       expect(myReservations).toHaveLength(1);
       expect(myReservations[0].id).toBe('ord-my-res-1');
+    });
+
+    it('即時單若未取消且無人接單，應每 3 分鐘於司機群組重跳一次；已取消、已接單或模擬測試單則不重跳', async () => {
+      const t0 = new Date('2026-12-30T11:00:00+08:00');
+      const order = await createOrder({
+        id: 'ord-instant-rebroadcast-1',
+        customer_id: 'U_cust_inst_rb',
+        pickup_address: '台北車站東三門',
+        pickup_lat: 25.0478,
+        pickup_lng: 121.517,
+        dropoff_address: '台北101',
+      });
+      order.status = 'dispatching';
+      order.created_at = t0;
+      (order as any).last_broadcast_at = t0.getTime();
+
+      // 同時放一張模擬測試即時單，驗證不會跟著每 3 分鐘洗版群組
+      const mockOrder = await createOrder({
+        id: 'mock-instant-skip-1',
+        customer_id: 'mock_cust_1',
+        pickup_address: '內湖高中',
+        pickup_lat: 25.083,
+        pickup_lng: 121.59,
+        note: '⚡ 即時 [MOCK_SIMULATION_TEST]',
+      });
+      mockOrder.status = 'dispatching';
+      mockOrder.created_at = t0;
+      (mockOrder as any).last_broadcast_at = t0.getTime();
+
+      // 1. 過 2 分鐘 (< 3 分鐘)：不重跳
+      const countAt2m = await processInstantOrderRebroadcast(new Date(t0.getTime() + 2 * 60 * 1000));
+      expect(countAt2m).toBe(0);
+
+      // 2. 滿 3 分鐘：重跳 1 次（且僅重跳真實即時單，略過 mock 單）
+      const countAt3m = await processInstantOrderRebroadcast(new Date(t0.getTime() + 3 * 60 * 1000));
+      expect(countAt3m).toBe(1);
+
+      // 3. 第 5 分鐘（距上次重跳僅 2 分鐘）：不重跳
+      const countAt5m = await processInstantOrderRebroadcast(new Date(t0.getTime() + 5 * 60 * 1000));
+      expect(countAt5m).toBe(0);
+
+      // 4. 第 6 分鐘（再滿 3 分鐘）：再次重跳 1 次
+      const countAt6m = await processInstantOrderRebroadcast(new Date(t0.getTime() + 6 * 60 * 1000));
+      expect(countAt6m).toBe(1);
+
+      // 5. 若客人取消訂單：滿 9 分鐘也不再重跳
+      order.status = 'cancelled';
+      const countAfterCancel = await processInstantOrderRebroadcast(new Date(t0.getTime() + 9 * 60 * 1000));
+      expect(countAfterCancel).toBe(0);
+
+      // 6. 若已有司機接單：也不再重跳
+      order.status = 'accepted';
+      order.driver_id = 'D_driver_won';
+      const countAfterAccepted = await processInstantOrderRebroadcast(new Date(t0.getTime() + 12 * 60 * 1000));
+      expect(countAfterAccepted).toBe(0);
     });
   });
 });

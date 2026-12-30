@@ -11,11 +11,13 @@ import {
   extractFixedRoute,
 } from '../db/queries/orders.js';
 import { getDriverById } from '../db/queries/drivers.js';
+import { getBidsByOrderId } from '../db/queries/bids.js';
 import { Order } from '../types/dispatch.js';
 import {
   extractScheduledTimeText,
   extractOrderMetadataFromNote,
   getScheduledDate,
+  getLastBroadcastAtMs,
   isReservationOrder,
   hasDriverAck,
   requiresDriverAck,
@@ -29,6 +31,141 @@ import {
 } from './flex-messages.js';
 
 let reminderIntervalTimer: NodeJS.Timeout | null = null;
+
+// 即時單若未取消且無人接單，每 3 分鐘於司機群組重新跳出一次
+export const INSTANT_ORDER_REBROADCAST_INTERVAL_MS = 3 * 60 * 1000;
+
+function isMockTestOrder(order: { id?: string; note?: string | null }): boolean {
+  if (order.id && order.id.startsWith('mock-')) return true;
+  if (
+    order.note &&
+    (order.note.includes('[MOCK_SIMULATION_TEST]') || order.note.includes('[MOCK_SIMULATION_20261112]'))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * 將即時單派單 Flex Message 重新廣播至司機群組，並更新最後廣播時間戳
+ */
+export async function broadcastInstantOrderToGroup(
+  order: Order,
+  now: Date = new Date()
+): Promise<boolean> {
+  const lineClient = getLineClient();
+  const targetGroupId = env.DRIVER_GROUP_ID || 'C5179346ac8b2f3312cabe051ca818355';
+
+  const bidUrl = env.LIFF_ID
+    ? `https://liff.line.me/${env.LIFF_ID}/driver/bid?orderId=${order.id}`
+    : `https://flow-taxi-production.up.railway.app/driver/bid?orderId=${order.id}`;
+
+  const shortTripUrl = env.LIFF_ID
+    ? `https://liff.line.me/${env.LIFF_ID}/driver/short-trip?orderId=${order.id}`
+    : `https://flow-taxi-production.up.railway.app/driver/short-trip?orderId=${order.id}`;
+
+  await markReservationBroadcasted(order.id, now);
+
+  if (!targetGroupId) return false;
+
+  try {
+    const noteMeta = extractOrderMetadataFromNote(order.note);
+    const dispatchFlex = createGroupDispatchOrderFlexMessage({
+      orderId: order.id,
+      pickupAddress: order.pickup_address,
+      dropoffAddress: order.dropoff_address || undefined,
+      passengerCount: order.passenger_count || 1,
+      isReservation: false,
+      serviceType: order.service_type,
+      note: noteMeta.cleanNote,
+      estimatedFare: order.fare ? Number(order.fare) : undefined,
+      distanceKm: order.distance_km ? Number(order.distance_km) : undefined,
+      fixedRoute: extractFixedRoute(order),
+      bidUrl,
+      shortTripUrl: !order.dropoff_address ? shortTripUrl : undefined,
+    });
+
+    await lineClient.pushMessage({
+      to: targetGroupId,
+      messages: [dispatchFlex],
+    });
+    console.log(`[Instant Rebroadcast] ✅ 即時單 #${order.id.slice(-4)} 尚無人接單，已於司機群組每 3 分鐘重新跳出派單卡片`);
+    return true;
+  } catch (err: any) {
+    console.warn(`[Instant Rebroadcast] 重新推播即時單 #${order.id.slice(-4)} 至司機群組失敗:`, err.message);
+    return false;
+  }
+}
+
+/**
+ * 處理即時單定時重跳：
+ * - 若即時單尚未被客人取消（status 為 pending / dispatching）且無人接單（無 driver_id 且無出價），
+ *   每滿 3 分鐘自動在司機群組重新跳出一次派單 Flex Message。
+ * - 自動略過模擬測試單（mock-* / [MOCK_SIMULATION_TEST]），避免測試單無限洗版群組。
+ */
+export async function processInstantOrderRebroadcast(now: Date = new Date()): Promise<number> {
+  const candidates: Order[] = [];
+
+  if (env.DATABASE_URL) {
+    try {
+      const res = await query<Order>(
+        `SELECT * FROM orders
+         WHERE scheduled_time IS NULL
+           AND driver_id IS NULL
+           AND status IN ('pending', 'dispatching');`
+      );
+      candidates.push(...res.rows);
+    } catch {}
+  }
+
+  for (const order of memoryOrders.values()) {
+    if (
+      ['pending', 'dispatching'].includes(order.status) &&
+      !order.driver_id &&
+      !isReservationOrder(order, now)
+    ) {
+      if (!candidates.some((o) => o.id === order.id)) {
+        candidates.push(order);
+      }
+    }
+  }
+
+  let rebroadcastCount = 0;
+
+  for (const order of candidates) {
+    try {
+      if (isMockTestOrder(order)) continue;
+      if (isReservationOrder(order, now)) continue;
+      if (order.driver_id) continue;
+      if (!['pending', 'dispatching'].includes(order.status)) continue;
+
+      // 若已有司機出價（正處於 30 秒結算媒合視窗中），不要重複跳出
+      const bids = await getBidsByOrderId(order.id);
+      if (bids.length > 0) continue;
+
+      const lastBroadcastMs =
+        getLastBroadcastAtMs(order) ??
+        (order.created_at ? new Date(order.created_at).getTime() : null);
+      if (!lastBroadcastMs || isNaN(lastBroadcastMs)) continue;
+
+      if (now.getTime() - lastBroadcastMs >= INSTANT_ORDER_REBROADCAST_INTERVAL_MS) {
+        await broadcastInstantOrderToGroup(order, now);
+        if (order.status === 'pending') {
+          if (lifecycleHooks.onStartDispatch) {
+            await lifecycleHooks.onStartDispatch(order.id);
+          } else {
+            await updateOrderStatus(order.id, 'dispatching');
+          }
+        }
+        rebroadcastCount++;
+      }
+    } catch (err: any) {
+      console.error(`[Instant Rebroadcast] 處理即時單 ${order.id} 重跳異常:`, err.message);
+    }
+  }
+
+  return rebroadcastCount;
+}
 
 export interface ReservationLifecycleHooks {
   onStartDispatch?: (orderId: string) => Promise<void>;
@@ -311,6 +448,8 @@ export async function reopenReservationOrder(
 export async function checkAndSendReservationReminders(now: Date = new Date()): Promise<number> {
   // 先執行預約單排程巡檢（前 10 小時廣播、每 30 分鐘重跳、前 1 小時無司機結單、1 小時未按我知道了通報）
   await processReservationLifecycle(now);
+  // 同步執行即時單未接單巡檢（未取消且無人接單，每 3 分鐘於司機群組重新跳出一次）
+  await processInstantOrderRebroadcast(now);
 
   const lineClient = getLineClient();
   const oneHourLater = new Date(now.getTime() + 60 * 60 * 1000);

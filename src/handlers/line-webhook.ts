@@ -2291,9 +2291,8 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
                     `[Line Webhook] 📅 預約單 ${newOrder.id} 距離上車時間 (${effectiveScheduledText}) 超過 10 小時，已排入系統排程，將於上車前 10 小時自動在聊天室跳出派單 Flex Message！`
                   );
                 } else {
-                  if (isReservation) {
-                    await markReservationBroadcasted(newOrder.id);
-                  }
+                  // 記錄首次廣播時間戳（供預約單每 30 分鐘重跳與即時單每 3 分鐘重跳計算基準）
+                  await markReservationBroadcasted(newOrder.id);
 
                   // 1. 向司機群組廣播 Flex Message
                   const targetGroupId = env.DRIVER_GROUP_ID || 'C5179346ac8b2f3312cabe051ca818355';
