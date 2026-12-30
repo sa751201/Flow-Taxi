@@ -738,10 +738,14 @@
     radarOrderMarkers.forEach(m => radarMap.removeLayer(m));
     radarOrderMarkers = [];
 
-    orders.forEach(ord => {
+    // 接單狀態的地圖模式中，保留所有「其他可搶訂單」，僅排除目前執行中那筆訂單避免重複標記
+    const openOrders = (Array.isArray(orders) ? orders : []).filter(
+      (ord) => !activeTrip || ord.id !== activeTrip.id
+    );
+
+    openOrders.forEach(ord => {
       const lat = ord.pickup_lat || (currentGps.lat + (Math.random() - 0.5) * 0.015);
       const lng = ord.pickup_lng || (currentGps.lng + (Math.random() - 0.5) * 0.015);
-      const fareLabel = ord.fare ? `$${ord.fare}` : '';
       const isAirport = ord.service_type === 'airport' || Boolean(ord.note && ord.note.includes('機場'));
       const accentColor = isAirport ? '#fbbf24' : '#C7FF2E';
       const distKm = ord.distance_to_driver_km != null ? Number(ord.distance_to_driver_km) : (ord.distance_km != null ? Number(ord.distance_km) : null);
@@ -757,7 +761,7 @@
             <span style="position:absolute; left:0; top:0; transform:translate(-50%,-50%); width:26px; height:26px; border-radius:9999px; background:${accentColor}; opacity:0.45;" class="animate-ping"></span>
             <span style="position:absolute; left:0; top:0; transform:translate(-50%,-50%); width:12px; height:12px; border-radius:9999px; background:${accentColor}; border:2.5px solid #0F0F0F; box-shadow:0 2px 6px rgba(0,0,0,0.45);"></span>
 
-            <!-- 大型醒目乘客搶單氣泡標記 -->
+            <!-- 大型醒目乘客搶單氣泡標記（移除金額，只留純淨搶單） -->
             <div style="position:absolute; left:0; bottom:10px; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; pointer-events:auto;" class="cursor-pointer group">
               <div style="background:#0F0F0F; border:2.5px solid ${accentColor}; box-shadow:0 8px 22px rgba(0,0,0,0.5), 0 0 0 2px rgba(15,15,15,0.25); border-radius:9999px; padding:5px 14px 5px 6px; display:flex; align-items:center; gap:8px; white-space:nowrap;" class="transform group-hover:scale-105 transition">
                 <!-- 乘客招手 Icon 圓形徽章 -->
@@ -767,11 +771,7 @@
                     <path d="M18.5 8.5c-.6-.4-1.4-.2-1.8.4l-1.9 2.9H9.5C7.6 11.8 6 13.4 6 15.3V21h2.5v-5.2c0-.5.4-.8.8-.8h1.2V21h3v-6h1.3c.6 0 1.2-.3 1.5-.8l2.6-3.9c.4-.6.2-1.4-.4-1.8z"/>
                   </svg>
                 </div>
-                <!-- 搶單文字與金額 -->
-                <div style="display:flex; flex-direction:column; align-items:flex-start; line-height:1.1;">
-                  <span style="color:#FFFFFF; font-size:15px; font-weight:900; letter-spacing:0.04em;">搶單</span>
-                  ${fareLabel ? `<span style="color:${accentColor}; font-size:12px; font-weight:900; margin-top:1px;">${fareLabel}</span>` : ''}
-                </div>
+                <span style="color:#FFFFFF; font-size:15px; font-weight:900; letter-spacing:0.04em; line-height:1;">搶單</span>
               </div>
               <!-- 底部指向尖角 -->
               <div style="width:0; height:0; border-left:8px solid transparent; border-right:8px solid transparent; border-top:9px solid ${accentColor}; margin-top:-1px; filter:drop-shadow(0 3px 3px rgba(0,0,0,0.3));"></div>
@@ -797,7 +797,7 @@
                 : '<p class="text-sm font-bold text-neutral-400 leading-snug min-w-0 flex-1">未填（上車後告知）</p>'}
             </div>
           </div>
-          <p class="text-sm font-extrabold text-[#C7FF2E] pt-1 border-t border-[#2A2A34]">${distText}${fareLabel ? ` · ${fareLabel}` : ''}</p>
+          <p class="text-sm font-extrabold text-[#C7FF2E] pt-1 border-t border-[#2A2A34]">${distText}</p>
           <a href="/driver/bid?orderId=${encodeURIComponent(ord.id)}&source=web"
              class="map-order-popup-btn py-3 px-4 bg-[#16a34a] hover:bg-[#15803d] active:scale-95 text-white rounded-2xl text-base font-black text-center shadow-lg transition tracking-wide">立刻搶單</a>
         </div>
@@ -806,10 +806,238 @@
       radarOrderMarkers.push(marker);
     });
 
-    // 若司機目前正在地圖頁且本次進入尚未自動縮放，當訂單資料載入後立即自動調整縮放至涵蓋最近訂單
+    // 若司機目前正在地圖頁且本次進入尚未自動縮放：無執行中訂單時縮放至最近訂單；有單時由 updateRadarActiveTripMode 處理路線視角
     const mapSection = document.getElementById('view-map');
-    if (mapSection && !mapSection.classList.contains('hidden') && !hasAutoFittedCurrentMapVisit && orders.length > 0) {
-      fitRadarMapToNearestOrder();
+    if (mapSection && !mapSection.classList.contains('hidden') && !hasAutoFittedCurrentMapVisit) {
+      if (activeTrip) {
+        updateRadarActiveTripMode(true);
+      } else if (openOrders.length > 0) {
+        fitRadarMapToNearestOrder();
+      }
+    }
+  }
+
+  // -------------------------------------------------------------
+  // 5.5 地圖頁籤：有單執行中時的即時路線繪製、狀態列切換與開啟 Google Maps App
+  // -------------------------------------------------------------
+  let radarRouteBgLine = null;
+  let radarRouteMainLine = null;
+  let radarActiveDestMarker = null;
+  let radarRouteRenderKey = '';
+
+  function clearRadarActiveTripRouteLayers() {
+    if (!radarMap) return;
+    if (radarRouteBgLine) { radarMap.removeLayer(radarRouteBgLine); radarRouteBgLine = null; }
+    if (radarRouteMainLine) { radarMap.removeLayer(radarRouteMainLine); radarRouteMainLine = null; }
+    if (radarActiveDestMarker) { radarMap.removeLayer(radarActiveDestMarker); radarActiveDestMarker = null; }
+    radarRouteRenderKey = '';
+  }
+
+  function getActiveTripStageLabel(stage) {
+    if (stage === 'arrived') return '🚕 司機已到點・等待乘客上車';
+    if (stage === 'picked_up') return '🏁 行程進行中・前往目的地';
+    return '🔔 任務已接單・前往上車點';
+  }
+
+  function launchGoogleMapsAppNavigation(destLat, destLng, destAddress) {
+    const destParam =
+      destLat != null && destLng != null && !isNaN(Number(destLat)) && !isNaN(Number(destLng))
+        ? `${Number(destLat)},${Number(destLng)}`
+        : (destAddress || '');
+    if (!destParam) {
+      alert('⚠️ 尚無有效的導航目的地地址');
+      return;
+    }
+
+    const navUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destParam)}&travelmode=driving&dir_action=navigate`;
+    try {
+      if (typeof liff !== 'undefined' && liff.isInClient && liff.isInClient()) {
+        liff.openWindow({ url: navUrl, external: true });
+        return;
+      }
+    } catch (_) {}
+
+    const opened = window.open(navUrl, '_blank', 'noopener');
+    if (!opened) {
+      window.location.href = navUrl;
+    }
+  }
+
+  function openExternalGoogleMapsForActiveTrip() {
+    if (!activeTrip) return;
+    triggerHaptic('medium');
+    const stage = activeTrip.status || tripStage || 'accepted';
+    const isPickedUp = stage === 'picked_up';
+
+    if (!isPickedUp) {
+      launchGoogleMapsAppNavigation(activeTrip.pickup_lat, activeTrip.pickup_lng, activeTrip.pickup_address);
+      return;
+    }
+
+    if (isDropoffMissing(activeTrip.dropoff_address)) {
+      openDropoffInputModal((newDropoff) => {
+        activeTrip.dropoff_address = newDropoff;
+        renderActiveTripCard(activeTrip);
+        renderActiveTripUi(activeTrip);
+        updateRadarActiveTripMode(true);
+        launchGoogleMapsAppNavigation(activeTrip.dropoff_lat, activeTrip.dropoff_lng, newDropoff);
+      });
+      return;
+    }
+
+    launchGoogleMapsAppNavigation(activeTrip.dropoff_lat, activeTrip.dropoff_lng, activeTrip.dropoff_address);
+  }
+
+  function updateRadarTooltipBar(etaText) {
+    const idleBar = document.getElementById('map-tooltip-idle-bar');
+    const activeBar = document.getElementById('map-tooltip-active-bar');
+    const statusLabelEl = document.getElementById('map-active-status-label');
+    const destSummaryEl = document.getElementById('map-active-dest-summary');
+    const openGmapsBtn = document.getElementById('btn-map-open-gmaps');
+
+    if (!activeTrip) {
+      if (idleBar) idleBar.classList.remove('hidden');
+      if (activeBar) activeBar.classList.add('hidden');
+      return;
+    }
+
+    if (idleBar) idleBar.classList.add('hidden');
+    if (activeBar) activeBar.classList.remove('hidden');
+
+    const stage = activeTrip.status || tripStage || 'accepted';
+    const isPickedUp = stage === 'picked_up';
+    if (statusLabelEl) {
+      statusLabelEl.textContent = getActiveTripStageLabel(stage);
+    }
+
+    if (destSummaryEl) {
+      const targetAddr = isPickedUp
+        ? (isDropoffMissing(activeTrip.dropoff_address) ? '尚未填寫下車地點' : activeTrip.dropoff_address)
+        : (activeTrip.pickup_address || '上車地點');
+      const shortAddr = targetAddr.length > 16 ? `${targetAddr.slice(0, 16)}…` : targetAddr;
+      destSummaryEl.textContent = etaText ? `${etaText} · ${shortAddr}` : shortAddr;
+    }
+
+    if (openGmapsBtn) {
+      openGmapsBtn.onclick = openExternalGoogleMapsForActiveTrip;
+    }
+  }
+
+  async function updateRadarActiveTripMode(forceFit = false) {
+    updateRadarTooltipBar('');
+
+    if (!activeTrip || !radarMap || typeof L === 'undefined') {
+      clearRadarActiveTripRouteLayers();
+      return;
+    }
+
+    const stage = activeTrip.status || tripStage || 'accepted';
+    const isPickedUp = stage === 'picked_up';
+    let destLat = isPickedUp ? Number(activeTrip.dropoff_lat) : Number(activeTrip.pickup_lat);
+    let destLng = isPickedUp ? Number(activeTrip.dropoff_lng) : Number(activeTrip.pickup_lng);
+    const destAddress = isPickedUp ? activeTrip.dropoff_address : activeTrip.pickup_address;
+
+    if ((!destLat || !destLng || isNaN(destLat) || isNaN(destLng)) && destAddress && !isDropoffMissing(destAddress)) {
+      const geo = await fetchGeocode(destAddress);
+      if (geo && geo.lat != null && geo.lng != null) {
+        destLat = Number(geo.lat);
+        destLng = Number(geo.lng);
+        if (isPickedUp) {
+          activeTrip.dropoff_lat = destLat;
+          activeTrip.dropoff_lng = destLng;
+        } else {
+          activeTrip.pickup_lat = destLat;
+          activeTrip.pickup_lng = destLng;
+        }
+      }
+    }
+
+    if (!destLat || !destLng || isNaN(destLat) || isNaN(destLng)) {
+      clearRadarActiveTripRouteLayers();
+      updateRadarTooltipBar(isPickedUp ? '請點右側輸入目的地導航' : '');
+      return;
+    }
+
+    const renderKey = `${activeTrip.id}:${stage}:${currentGps.lat.toFixed(4)},${currentGps.lng.toFixed(4)}->${destLat.toFixed(4)},${destLng.toFixed(4)}`;
+    if (!forceFit && renderKey === radarRouteRenderKey && radarRouteMainLine) {
+      return;
+    }
+    radarRouteRenderKey = renderKey;
+
+    clearRadarActiveTripRouteLayers();
+    radarRouteRenderKey = renderKey;
+
+    const routeColor = isPickedUp ? '#38bdf8' : '#C7FF2E';
+    const badgeChar = isPickedUp ? '下' : '上';
+    const badgeTitle = isPickedUp ? '前往目的地' : '前往上車點';
+
+    const destIcon = L.divIcon({
+      className: 'custom-active-dest-pin',
+      html: `
+        <div style="position:relative; width:0; height:0;">
+          <span style="position:absolute; left:0; top:0; transform:translate(-50%,-50%); width:34px; height:34px; border-radius:9999px; background:${routeColor}; opacity:0.35;" class="animate-ping"></span>
+          <div style="position:absolute; left:0; bottom:6px; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center;">
+            <div style="background:#0F0F0F; border:2.5px solid ${routeColor}; border-radius:9999px; padding:4px 12px 4px 5px; display:flex; align-items:center; gap:6px; white-space:nowrap; box-shadow:0 8px 20px rgba(0,0,0,0.55);">
+              <span style="width:26px; height:26px; border-radius:9999px; background:${routeColor}; color:#0F0F0F; font-size:13px; font-weight:900; display:inline-flex; align-items:center; justify-content:center;">${badgeChar}</span>
+              <span style="color:#FFFFFF; font-size:13px; font-weight:900;">${badgeTitle}</span>
+            </div>
+            <div style="width:0; height:0; border-left:7px solid transparent; border-right:7px solid transparent; border-top:8px solid ${routeColor}; margin-top:-1px;"></div>
+          </div>
+        </div>
+      `,
+      iconSize: [0, 0],
+      iconAnchor: [0, 0],
+    });
+
+    radarActiveDestMarker = L.marker([destLat, destLng], { icon: destIcon, zIndexOffset: 900 }).addTo(radarMap);
+
+    const routeRes = await fetchDrivingRoute(currentGps.lat, currentGps.lng, destLat, destLng);
+    let coords = [
+      [currentGps.lat, currentGps.lng],
+      [destLat, destLng],
+    ];
+    let etaText = '';
+
+    if (routeRes && Array.isArray(routeRes.coordinates) && routeRes.coordinates.length > 1) {
+      coords = routeRes.coordinates;
+      const mins = Math.max(1, Math.round((Number(routeRes.durationSeconds) || 0) / 60));
+      const km = ((Number(routeRes.distanceMeters) || 0) / 1000).toFixed(1);
+      etaText = `約 ${mins} 分鐘 · ${km} km`;
+    } else {
+      const straightKm = calcHaversineKm(currentGps.lat, currentGps.lng, destLat, destLng);
+      etaText = `約 ${straightKm.toFixed(1)} km`;
+    }
+
+    updateRadarTooltipBar(etaText);
+
+    // 導航預覽雙層路線（深色外框 + 高亮霓虹綠/天藍主路徑）
+    radarRouteBgLine = L.polyline(coords, {
+      color: '#09090b',
+      weight: 10,
+      opacity: 0.78,
+      lineCap: 'round',
+      lineJoin: 'round',
+    }).addTo(radarMap);
+
+    radarRouteMainLine = L.polyline(coords, {
+      color: routeColor,
+      weight: 5,
+      opacity: 0.96,
+      lineCap: 'round',
+      lineJoin: 'round',
+    }).addTo(radarMap);
+
+    if (forceFit) {
+      const bounds = radarRouteMainLine.getBounds();
+      if (bounds && bounds.isValid()) {
+        radarMap.fitBounds(bounds, {
+          paddingTopLeft: [54, 96],
+          paddingBottomRight: [54, 210],
+          maxZoom: 16,
+          animate: true,
+        });
+        hasAutoFittedCurrentMapVisit = true;
+      }
     }
   }
 
@@ -1132,6 +1360,7 @@
           currentGps.hasRealGps = true;
           updateRadarDriverGps(currentGps.lat, currentGps.lng);
           updateTrackingDriverGps(currentGps.lat, currentGps.lng);
+          if (activeTrip) updateRadarActiveTripMode(false);
         },
         null,
         { enableHighAccuracy: true, maximumAge: 10000 }
@@ -1145,7 +1374,11 @@
     currentGps.hasRealGps = true;
     updateRadarDriverGps(currentGps.lat, currentGps.lng);
     updateTrackingDriverGps(currentGps.lat, currentGps.lng);
-    if (radarMap) radarMap.panTo([currentGps.lat, currentGps.lng]);
+    if (activeTrip) {
+      updateRadarActiveTripMode(false);
+    } else if (radarMap) {
+      radarMap.panTo([currentGps.lat, currentGps.lng]);
+    }
     fetchNearbyOrders();
   }
 
@@ -1590,8 +1823,47 @@
   }
 
   // -------------------------------------------------------------
-  // 8. 活躍任務查詢與狀態控制 (Tracking Mode)
+  // 8. 活躍任務查詢與狀態控制 (Tracking Mode) + 有單執行中自動收合下方可接單區塊
   // -------------------------------------------------------------
+  let isAvailableOrdersCollapsed = false;
+  let availableOrdersManualOverrideTripId = null;
+
+  function syncAvailableOrdersCollapseUi() {
+    const collapsible = document.getElementById('available-orders-collapsible');
+    const toggleBtn = document.getElementById('btn-toggle-available-orders');
+    const toggleLabel = document.getElementById('available-orders-toggle-label');
+    const chevron = document.getElementById('available-orders-chevron');
+    if (!collapsible) return;
+
+    if (activeTrip) {
+      if (availableOrdersManualOverrideTripId !== activeTrip.id) {
+        isAvailableOrdersCollapsed = true;
+      }
+      if (toggleBtn) toggleBtn.classList.remove('hidden');
+      collapsible.classList.toggle('hidden', isAvailableOrdersCollapsed);
+      if (toggleLabel) toggleLabel.textContent = isAvailableOrdersCollapsed ? '展開' : '收合';
+      if (chevron) chevron.classList.toggle('rotate-180', !isAvailableOrdersCollapsed);
+    } else {
+      isAvailableOrdersCollapsed = false;
+      availableOrdersManualOverrideTripId = null;
+      if (toggleBtn) toggleBtn.classList.add('hidden');
+      collapsible.classList.remove('hidden');
+      if (chevron) chevron.classList.remove('rotate-180');
+    }
+  }
+
+  function toggleAvailableOrdersSection() {
+    if (!activeTrip) return;
+    isAvailableOrdersCollapsed = !isAvailableOrdersCollapsed;
+    availableOrdersManualOverrideTripId = activeTrip.id;
+    syncAvailableOrdersCollapseUi();
+  }
+
+  document.getElementById('btn-toggle-available-orders')?.addEventListener('click', toggleAvailableOrdersSection);
+  document.getElementById('btn-available-orders-title')?.addEventListener('click', () => {
+    if (activeTrip) toggleAvailableOrdersSection();
+  });
+
   async function fetchActiveTrip() {
     const driverIdentifier = currentDriver.userId || currentDriver.plateNumber || localStorage.getItem('flow_taxi_driver_id');
     if (!driverIdentifier || driverIdentifier === 'driver_guest') return;
@@ -1618,6 +1890,9 @@
         }
         renderActiveTripUi(activeTrip);
         renderActiveTripCard(activeTrip);
+        syncAvailableOrdersCollapseUi();
+        updateRadarOrderMarkers(nearbyOrders);
+        updateRadarActiveTripMode(false);
       } else {
         if (activeTrip) {
           console.log('[Driver App] 活躍任務已結束或由乘客取消');
@@ -1630,6 +1905,9 @@
         activeTrip = null;
         if (reminder) reminder.classList.add('hidden');
         if (activeCard) activeCard.classList.add('hidden');
+        syncAvailableOrdersCollapseUi();
+        updateRadarOrderMarkers(nearbyOrders);
+        updateRadarActiveTripMode(false);
       }
     } catch (e) {
       console.warn('[Driver App] 查詢活躍任務失敗:', e);
@@ -2303,6 +2581,8 @@
         renderActiveTripUi(activeTrip);
         renderActiveTripCard(activeTrip);
       }
+      syncAvailableOrdersCollapseUi();
+      updateRadarActiveTripMode(false);
     } catch (e) {
       alert(`網路異常: ${e.message}`);
     } finally {
@@ -2371,7 +2651,13 @@
       setTimeout(() => {
         if (radarMap) {
           radarMap.invalidateSize(true);
-          fitRadarMapToNearestOrder();
+          updateRadarOrderMarkers(nearbyOrders);
+          if (activeTrip) {
+            updateRadarActiveTripMode(true);
+          } else {
+            updateRadarActiveTripMode(false);
+            fitRadarMapToNearestOrder();
+          }
         }
       }, 120);
       setTimeout(() => {
