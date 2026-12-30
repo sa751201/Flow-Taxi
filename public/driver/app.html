@@ -69,6 +69,33 @@
       animation: spring-card-in 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
     }
 
+    /* 新訂單進場 Pop-up 彈出效果（含短暫螢光亮框強調，隨即柔和淡出） */
+    @keyframes new-order-popup {
+      0% {
+        opacity: 0;
+        transform: translateY(-14px) scale(0.88);
+        box-shadow: 0 0 0 2.5px rgba(199, 255, 46, 0.95), 0 16px 36px -6px rgba(199, 255, 46, 0.42);
+      }
+      55% {
+        opacity: 1;
+        transform: translateY(2px) scale(1.03);
+        box-shadow: 0 0 0 2.5px rgba(199, 255, 46, 0.85), 0 14px 32px -6px rgba(199, 255, 46, 0.32);
+      }
+      80% {
+        transform: translateY(0) scale(0.995);
+        box-shadow: 0 0 0 2px rgba(199, 255, 46, 0.55), 0 12px 24px -8px rgba(199, 255, 46, 0.18);
+      }
+      100% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+        box-shadow: 0 0 0 1px rgba(199, 255, 46, 0.35), 0 20px 25px -5px rgba(0, 0, 0, 0.5);
+      }
+    }
+    .order-card-popup {
+      animation: new-order-popup 0.62s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+      border-color: rgba(199, 255, 46, 0.7) !important;
+    }
+
     /* React Bits-inspired: 進行中任務呼吸漸層光圈 (Subtle Breathing Glow) */
     @keyframes subtle-glow-flow {
       0% {
@@ -308,29 +335,6 @@
         </div>
       </div>
     </header>
-
-    <!-- ==============================================================
-         2. Slide-down New Order Banner (Top Floating Notification)
-         ============================================================== -->
-    <div id="new-order-banner" class="hidden transition-all duration-300 transform -translate-y-full fixed top-[68px] left-0 right-0 max-w-md mx-auto z-40 px-4">
-      <div class="bg-[#141418]/95 backdrop-blur-md text-white rounded-3xl p-3.5 shadow-2xl border border-[#C7FF2E]/60 flex items-center justify-between gap-2.5 overflow-hidden">
-        <div class="flex items-center gap-2.5 min-w-0 flex-1">
-          <div class="w-10 h-10 rounded-2xl bg-[#C7FF2E]/20 text-[#C7FF2E] flex items-center justify-center font-bold text-lg shrink-0 animate-pulse">
-            ⚡
-          </div>
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2 flex-wrap">
-              <span class="text-[11px] font-black px-2 py-0.5 rounded-full bg-[#C7FF2E] text-[#0F0F0F] shrink-0">新叫車訂單</span>
-              <span id="banner-distance" class="text-xs text-neutral-300 font-semibold truncate">距離約 1.2 km</span>
-            </div>
-            <p id="banner-address" class="text-sm font-bold text-white truncate mt-1">台北市信義區忠孝東路五段...</p>
-          </div>
-        </div>
-        <button id="banner-action-btn" type="button" class="px-3.5 py-2.5 rounded-2xl bg-[#C7FF2E] text-[#0F0F0F] font-black text-xs shrink-0 hover:bg-[#B8F020] transition shadow-md shadow-[#C7FF2E]/20 btn-spring whitespace-nowrap">
-          搶單查看
-        </button>
-      </div>
-    </div>
 
     <!-- ==============================================================
          4. MAIN VIEW CONTAINER (切換 儀表板清單 / 全螢幕地圖 / 任務導航)
@@ -1407,6 +1411,6 @@
   </div>
 
   <!-- Main Script -->
-  <script src="/js/driver-app.js?v=20261230"></script>
+  <script src="/js/driver-app.js?v=20261230b"></script>
 </body>
 </html>

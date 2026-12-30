@@ -32,6 +32,8 @@
 
   let nearbyOrders = [];
   let knownOrderIds = new Set();
+  let freshPopOrderIds = new Set();
+  let hasInitialOrdersLoaded = false;
   let isDriverOnline = localStorage.getItem('flow_taxi_driver_online') !== 'false';
   let currentOrderFilter = 'all'; // 'all' | 'instant' | 'scheduled' | 'airport'
   let currentDistanceFilter = 'all'; // 'all' | '5' | '15' | '30' | '50'
@@ -1199,61 +1201,38 @@
   }
 
   function checkNewOrdersNotification(orders) {
-    let hasBrandNew = false;
-    let newestOrder = null;
+    const brandNewIds = [];
 
     orders.forEach((ord) => {
       if (!knownOrderIds.has(ord.id)) {
-        hasBrandNew = true;
-        newestOrder = ord;
         knownOrderIds.add(ord.id);
+        if (hasInitialOrdersLoaded) {
+          brandNewIds.push(ord.id);
+          freshPopOrderIds.add(ord.id);
+          setTimeout(() => {
+            freshPopOrderIds.delete(ord.id);
+          }, 4000);
+        }
       }
     });
 
-    if (hasBrandNew && newestOrder) {
-      triggerNewOrderAlert(newestOrder);
+    if (!hasInitialOrdersLoaded) {
+      hasInitialOrdersLoaded = true;
+      return;
+    }
+
+    if (brandNewIds.length > 0) {
+      triggerNewOrderAlert();
     }
   }
 
-  function triggerNewOrderAlert(order) {
+  function triggerNewOrderAlert() {
     playChime();
 
     const bellDot = document.getElementById('bell-dot');
     const navDot = document.getElementById('nav-dashboard-badge');
     if (bellDot) bellDot.classList.remove('hidden');
     if (navDot) navDot.classList.remove('hidden');
-
-    const banner = document.getElementById('new-order-banner');
-    const addrEl = document.getElementById('banner-address');
-    const distEl = document.getElementById('banner-distance');
-    const actionBtn = document.getElementById('banner-action-btn');
-
-    if (banner && addrEl) {
-      addrEl.textContent = order.pickup_address || '新叫車訂單';
-      if (distEl) {
-        const dKm = order.distance_to_driver_km != null ? Number(order.distance_to_driver_km) : (order.distance_km != null ? Number(order.distance_km) : null);
-        if (dKm != null && !isNaN(dKm)) {
-          distEl.textContent = dKm < 1 ? `距離我 ${Math.round(dKm * 1000)} 公尺` : `距離我 ${dKm.toFixed(1)} 公里`;
-        } else {
-          distEl.textContent = '附近新訂單';
-        }
-      }
-      actionBtn.onclick = () => {
-        banner.classList.add('-translate-y-full');
-        banner.classList.add('hidden');
-        window.location.href = `/driver/bid?orderId=${order.id}&source=web`;
-      };
-
-      banner.classList.remove('hidden');
-      requestAnimationFrame(() => {
-        banner.classList.remove('-translate-y-full');
-      });
-
-      setTimeout(() => {
-        banner.classList.add('-translate-y-full');
-        setTimeout(() => banner.classList.add('hidden'), 300);
-      }, 6000);
-    }
   }
 
   function playChime() {
@@ -1483,11 +1462,13 @@
         // 接單出價連結 (接單前無需導航按鈕，接到單後才需導航)
         const bidUrl = `/driver/bid?orderId=${encodeURIComponent(ord.id)}&source=web`;
 
-        // 物理交錯進場延遲
-        const springDelayMs = Math.min(idx, 8) * 45;
+        // 新出現的訂單套用明顯 Pop-up 彈出效果；初次載入套用交錯進場，既有訂單輪詢更新不重複抖動
+        const isFreshPop = freshPopOrderIds.has(ord.id);
+        const animClass = isFreshPop ? 'order-card-popup' : '';
+        const animStyle = isFreshPop ? '' : '';
 
         return `
-          <div class="rounded-3xl bg-[#141416] text-white ${activeSizeStyle.cardPadding} shadow-2xl border border-[#26262b] hover:border-[#383842] order-card-spring flex gap-3 items-stretch transition overflow-hidden" style="animation-delay: ${springDelayMs}ms;">
+          <div class="rounded-3xl bg-[#141416] text-white ${activeSizeStyle.cardPadding} shadow-2xl border border-[#26262b] hover:border-[#383842] ${animClass} flex gap-3 items-stretch transition overflow-hidden" ${animStyle}>
             <!-- 左側主要資訊區 (~75%) -->
             <div class="min-w-0 flex-1 flex flex-col justify-between space-y-2">
               <div class="space-y-2">
