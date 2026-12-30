@@ -22,11 +22,9 @@
   <!-- Leaflet CSS & JS via cdnjs (保證 100% 穩定出圖，無 API Key 授權限制) -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
-  <!-- Leaflet.GoogleMutant 插件 (支援自訂 Google Style Array，API Key 由後端 /api/config 動態載入) -->
-  <script src="https://unpkg.com/leaflet.gridlayer.googlemutant@0.14.0/dist/Leaflet.GoogleMutant.js"></script>
   <!-- Unified Dark Eye-Care Theme & Transitions.dev Custom Tokens -->
-  <link rel="stylesheet" href="/css/driver-dark.css">
-  <link rel="stylesheet" href="/css/transitions.css">
+  <link rel="stylesheet" href="/css/driver-dark.css?v=20261230">
+  <link rel="stylesheet" href="/css/transitions.css?v=20261230">
 
   <style>
     /* PWA Mobile App Experience: 類原生 App 觸控防誤觸與橡皮筋回彈優化 */
@@ -162,10 +160,10 @@
       animation: radar-pulse 3s infinite ease-in-out;
     }
 
-    /* 確保 Leaflet 地圖在 iOS Safari 永遠具有固定可見高度，徹底根除空白白畫面 */
+    /* 確保 Leaflet 地圖在 iOS Safari 永遠具有固定可見高度，並延伸至底部 Dock 後方呈現無縫滿版地圖 */
     #view-map {
-      height: calc(100vh - 145px) !important;
-      height: calc(100dvh - 145px) !important;
+      height: calc(100vh - 64px) !important;
+      height: calc(100dvh - 64px) !important;
       min-height: 480px !important;
       position: relative !important;
       width: 100% !important;
@@ -180,8 +178,14 @@
       width: 100% !important;
       height: 100% !important;
       min-height: 480px !important;
-      background-color: #f9f5ed !important;
+      background-color: #141418 !important;
       z-index: 1 !important;
+    }
+    #map-radar-tooltip {
+      bottom: calc(108px + env(safe-area-inset-bottom, 0px));
+    }
+    #floating-bottom-dock {
+      bottom: calc(16px + env(safe-area-inset-bottom, 0px));
     }
     #view-tracking {
       height: calc(100vh - 145px) !important;
@@ -195,7 +199,7 @@
       width: 100% !important;
       height: 280px !important;
       min-height: 250px !important;
-      background-color: #f9f5ed !important;
+      background-color: #141418 !important;
       z-index: 1 !important;
     }
     .map-floating-ctrl {
@@ -500,9 +504,9 @@
           </svg>
         </button>
 
-        <!-- Floating Bottom Drawer on Map (Collapsed preview of nearest orders) -->
-        <div class="map-floating-ctrl absolute bottom-2 left-3 right-3">
-          <div class="bg-[#16161A]/95 backdrop-blur-md rounded-2xl p-3.5 shadow-2xl border border-[#2E2E38] flex items-center justify-between">
+        <!-- Floating Bottom Drawer on Map (固定於底部選單正上方，絕不重疊切到 Dock) -->
+        <div id="map-radar-tooltip" class="map-floating-ctrl fixed left-0 right-0 max-w-md mx-auto px-3 pointer-events-none">
+          <div class="pointer-events-auto bg-[#16161A]/95 backdrop-blur-md rounded-2xl p-3.5 shadow-2xl border border-[#2E2E38] flex items-center justify-between gap-2">
             <div class="flex items-center gap-2.5">
               <span class="w-3 h-3 rounded-full bg-[#C7FF2E] animate-ping"></span>
               <div>
@@ -1403,6 +1407,6 @@
   </div>
 
   <!-- Main Script -->
-  <script src="/js/driver-app.js"></script>
+  <script src="/js/driver-app.js?v=20261230"></script>
 </body>
 </html>

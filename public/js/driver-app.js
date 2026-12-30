@@ -197,45 +197,10 @@
           const oaBtn = document.getElementById('btn-trip-open-oa');
           if (oaBtn) oaBtn.href = config.oaUrl;
         }
-        if (config.googleMapsApiKey) {
-          loadGoogleMapsScript(config.googleMapsApiKey);
-        }
       }
     } catch (e) {
       console.warn('[Driver App] 載入 /api/config 失敗:', e);
     }
-  }
-
-  function loadGoogleMapsScript(apiKey) {
-    if (!apiKey || window.google?.maps || document.getElementById('google-maps-sdk')) return;
-    const script = document.createElement('script');
-    script.id = 'google-maps-sdk';
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}`;
-    script.async = true;
-    script.onload = () => {
-      console.log('[Google Maps SDK] 動態載入完成');
-      if (radarMap && typeof L !== 'undefined' && typeof L.gridLayer?.googleMutant === 'function') {
-        try {
-          const mutantLayer = L.gridLayer.googleMutant({
-            type: 'roadmap',
-            styles: CUSTOM_MAP_STYLES,
-            maxZoom: 20,
-          });
-          mutantLayer.addTo(radarMap);
-        } catch (e) {}
-      }
-      if (trackingMap && typeof L !== 'undefined' && typeof L.gridLayer?.googleMutant === 'function') {
-        try {
-          const mutantLayer = L.gridLayer.googleMutant({
-            type: 'roadmap',
-            styles: CUSTOM_MAP_STYLES,
-            maxZoom: 20,
-          });
-          mutantLayer.addTo(trackingMap);
-        } catch (e) {}
-      }
-    };
-    document.head.appendChild(script);
   }
 
   // -------------------------------------------------------------
@@ -682,25 +647,31 @@
   ];
 
   function createCustomStyledTileLayer() {
-    // 優先使用 Google Mutant (帶入使用者指定之 Google Maps JavaScript Style Array)
-    if (typeof L !== 'undefined' && typeof L.gridLayer?.googleMutant === 'function' && window.google?.maps) {
-      try {
-        return L.gridLayer.googleMutant({
-          type: 'roadmap',
-          styles: CUSTOM_MAP_STYLES,
-          maxZoom: 20,
-        });
-      } catch (err) {
-        console.warn('[Map Layer] Google Mutant 初始化失敗，切換至原生 Google Maps 街道圖磚:', err);
-      }
-    }
-
-    // 原生 Google Maps 繁體中文街道圖磚（包含完整繁中路名、地標與道路幾何，極速載入且無任何浮水印）
-    return L.tileLayer('https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}&hl=zh-TW', {
+    // 直接使用原生 Google Maps 繁體中文街道圖磚（避免 GoogleMutant 在隱藏容器/新版 SDK 下出現空白圖面）
+    // 並附帶自動 fallback：若圖磚載入異常自動切換 CartoDB Voyager 確保 100% 出圖
+    const primaryLayer = L.tileLayer('https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}&hl=zh-TW', {
       maxZoom: 20,
       subdomains: ['0', '1', '2', '3'],
       attribution: '© Google Maps',
     });
+
+    let tileErrorCount = 0;
+    let switchedToFallback = false;
+    primaryLayer.on('tileerror', () => {
+      tileErrorCount += 1;
+      if (!switchedToFallback && tileErrorCount >= 4 && primaryLayer._map) {
+        switchedToFallback = true;
+        console.warn('[Map Layer] Google 圖磚載入受限，自動切換至 CartoDB Voyager 備援圖磚');
+        const mapRef = primaryLayer._map;
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+          maxZoom: 20,
+          subdomains: 'abcd',
+          attribution: '© OpenStreetMap © CARTO',
+        }).addTo(mapRef);
+      }
+    });
+
+    return primaryLayer;
   }
 
   function initLeafletRadarMap() {
@@ -874,7 +845,7 @@
 
     radarMap.fitBounds(bounds, {
       paddingTopLeft: [56, 100],     // 上方保留足夠空間讓大型乘客搶單氣泡不被切到
-      paddingBottomRight: [56, 115], // 下方避開底部狀態卡片
+      paddingBottomRight: [56, 195], // 下方避開底部狀態卡片與浮動導覽列
       maxZoom: 15,
       animate: true,
     });
@@ -2256,6 +2227,11 @@
           fitRadarMapToNearestOrder();
         }
       }, 120);
+      setTimeout(() => {
+        if (radarMap) {
+          radarMap.invalidateSize(true);
+        }
+      }, 380);
     } else if (viewName === 'history') {
       if (viewHistory) viewHistory.classList.remove('hidden');
       loadHistoryOrders();
