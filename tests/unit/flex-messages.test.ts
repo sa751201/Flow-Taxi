@@ -190,6 +190,27 @@ describe('createGroupDispatchOrderFlexMessage', () => {
     expect(bodyJson).toContain('"text":"台北市敬業三路11號","color":"#0f172a","weight":"bold"');
     expect(bodyJson).toContain('"text":"士林","color":"#0f172a","weight":"bold"');
   });
+
+  it('催單（isUrgent: true）應採用即時單 Flex Message 樣式，標題為「🔥 客人急需」並附立刻接單按鈕', () => {
+    const urgentFlex = createGroupDispatchOrderFlexMessage({
+      orderId: 'order-urgent-1',
+      pickupAddress: '板橋民生路三段323號',
+      dropoffAddress: '板橋南雅夜市',
+      passengerCount: 1,
+      isUrgent: true,
+      note: '不要改裝車',
+      bidUrl: 'https://example.com/bid',
+    });
+
+    const bubble = urgentFlex.contents as any;
+    expect(urgentFlex.type).toBe('flex');
+    expect(urgentFlex.altText).toContain('🔥 客人急需');
+    expect(bubble.header.backgroundColor).toBe('#1e293b');
+    expect(JSON.stringify(bubble.header)).toContain('"text":"🔥 客人急需","color":"#ffffff","weight":"bold","size":"lg"');
+    const btns = bubble.body.contents.filter((c: any) => c.type === 'button');
+    expect(btns[0].action.label).toBe('⚡ 立刻接單');
+    expect(btns[0].action.uri).toBe('https://example.com/bid');
+  });
 });
 
 describe('常客固定上下車地點、固定金額與固定路線比對', () => {

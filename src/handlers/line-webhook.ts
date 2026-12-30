@@ -65,6 +65,7 @@ import {
   parseScheduledTimeString,
   isFutureReservation,
   extractScheduledTimeText,
+  extractOrderMetadataFromNote,
   hasDriverAck,
   evaluateReservationDispatchAction,
 } from '../services/reservation.js';
@@ -1722,18 +1723,25 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
                 : `https://flow-taxi-production.up.railway.app/driver/bid?orderId=${targetOrder.id}`;
               if (targetGroupId) {
                 try {
-                  const dropLine = targetOrder.dropoff_address ? `\n🔴 下車：${targetOrder.dropoff_address}` : '';
+                  const noteMeta = extractOrderMetadataFromNote(targetOrder.note);
+                  const urgentFlex = createGroupDispatchOrderFlexMessage({
+                    orderId: targetOrder.id,
+                    pickupAddress: targetOrder.pickup_address,
+                    dropoffAddress: targetOrder.dropoff_address || undefined,
+                    passengerCount: targetOrder.passenger_count || 1,
+                    isReservation: false,
+                    isUrgent: true,
+                    serviceType: targetOrder.service_type,
+                    note: noteMeta.cleanNote,
+                    fixedRoute: extractFixedRoute(targetOrder),
+                    bidUrl,
+                  });
                   await lineClient.pushMessage({
                     to: targetGroupId,
-                    messages: [
-                      {
-                        type: 'text',
-                        text: `🔥【乘客催單加急】訂單 #${shortId}\n🟢 上車：${targetOrder.pickup_address}${dropLine}\n⏰ 乘客已等候約 ${waitMins} 分鐘，附近有空車的夥伴請優先支援接單！\n👉 立即接單：${bidUrl}`,
-                      },
-                    ],
+                    messages: [urgentFlex],
                   });
                 } catch (urgeErr: any) {
-                  console.warn('[Urge Dispatch] 推播司機群組催單提醒失敗:', urgeErr.message);
+                  console.warn('[Urge Dispatch] 推播司機群組催單 Flex Message 失敗:', urgeErr.message);
                 }
               }
 

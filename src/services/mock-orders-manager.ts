@@ -1097,16 +1097,22 @@ export async function simulateInstantTestPair(options?: {
         const urge = recordOrderUrge(scenarioOrderId);
         if (urge.action === 'notify_driver_group') {
           const lineClient = getLineClient();
+          const urgentFlex = createGroupDispatchOrderFlexMessage({
+            orderId: scenarioOrderId,
+            pickupAddress: liveOrd.pickup_address,
+            dropoffAddress: liveOrd.dropoff_address || undefined,
+            passengerCount: liveOrd.passenger_count || 1,
+            isReservation: false,
+            isUrgent: true,
+            serviceType: liveOrd.service_type,
+            note: scenarioOrderDef.cleanNote,
+            bidUrl,
+          });
           await lineClient.pushMessage({
             to: targetGroupId,
-            messages: [
-              {
-                type: 'text',
-                text: `🔥【乘客催單加急】訂單 #${shortId}\n🟢 上車：${liveOrd.pickup_address}\n🔴 下車：${liveOrd.dropoff_address || '乘客指定'}\n⏰ 乘客正在等候中，附近有空車的夥伴請優先支援接單！\n👉 立即接單：${bidUrl}`,
-              },
-            ],
+            messages: [urgentFlex],
           });
-          console.log(`[Mock Scenario] ✅ T+20s 已為情境單 #${shortId} 推送第 1 次催單加急至司機群組`);
+          console.log(`[Mock Scenario] ✅ T+20s 已為情境單 #${shortId} 推送第 1 次催單加急 Flex Message 至司機群組`);
         }
       } catch (err: any) {
         console.warn('[Mock Scenario] T+20s 催單模擬失敗:', err.message);

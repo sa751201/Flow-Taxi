@@ -379,6 +379,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
   passengerCount?: number;
   scheduledTimeText?: string;
   isReservation?: boolean;
+  isUrgent?: boolean;
   serviceType?: string;
   luggage?: string;
   flightNumber?: string;
@@ -694,11 +695,13 @@ export function createGroupDispatchOrderFlexMessage(params: {
     }
   );
 
-  const headerCategoryText = isAirport
-    ? `✈️ 機場預約單${params.airportTransferType ? ` (${params.airportTransferType})` : ''}`
-    : params.isReservation
-      ? '📅 預約單'
-      : '⚡ 即時單';
+  const headerCategoryText = params.isUrgent
+    ? '🔥 客人急需'
+    : isAirport
+      ? `✈️ 機場預約單${params.airportTransferType ? ` (${params.airportTransferType})` : ''}`
+      : params.isReservation
+        ? '📅 預約單'
+        : '⚡ 即時單';
 
   const headerContents: messagingApi.FlexComponent[] = [
     {
@@ -752,7 +755,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
     header: {
       type: 'box',
       layout: 'vertical',
-      backgroundColor: params.isReservation ? '#064e3b' : '#1e293b', // 預約單改為墨綠色 #064e3b，即時單為深藍色 #1e293b
+      backgroundColor: params.isUrgent ? '#1e293b' : (params.isReservation ? '#064e3b' : '#1e293b'), // 催單採用即時單樣式 #1e293b，預約單為墨綠色 #064e3b
       paddingAll: '16px',
       contents: headerContents,
     },
@@ -768,11 +771,13 @@ export function createGroupDispatchOrderFlexMessage(params: {
 
   return {
     type: 'flex',
-    altText: isAirport
-      ? `✈️ 機場預約單${compactTime ? ` (${compactTime})` : ''}：${pickupParts.primary}`
-      : params.isReservation
-        ? `📅 預約單${compactTime ? ` (${compactTime})` : ''}：${pickupParts.primary}`
-        : `⚡ 即時單：${pickupParts.primary}`,
+    altText: params.isUrgent
+      ? `🔥 客人急需：${pickupParts.primary}`
+      : isAirport
+        ? `✈️ 機場預約單${compactTime ? ` (${compactTime})` : ''}：${pickupParts.primary}`
+        : params.isReservation
+          ? `📅 預約單${compactTime ? ` (${compactTime})` : ''}：${pickupParts.primary}`
+          : `⚡ 即時單：${pickupParts.primary}`,
     contents: container,
   };
 }

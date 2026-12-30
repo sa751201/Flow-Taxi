@@ -283,13 +283,17 @@ describe('Real-World LINE OA Customer Scenarios (7 Screenshots)', () => {
       expect(waitReply.text).toContain('全力為您尋車中');
       expect(waitReply.quickReply.items.some((i: any) => i.action.text === '催單加急')).toBe(true);
 
-      // 2. 第 1 次按「催單加急」➔ 推播 1 則催單到司機群組
+      // 2. 第 1 次按「催單加急」➔ 推播 1 則催單 Flex Message（「🔥 客人急需」+ 接單按鈕）到司機群組
       replySpy.mockClear();
       pushSpy.mockClear();
       await handleLineEvents([makeUserTextEvent('U_cust_wait', '催單加急')]);
       expect(pushSpy).toHaveBeenCalledTimes(1);
       expect(pushSpy.mock.calls[0][0].to).toBe('C_TEST_DRIVER_GROUP');
-      expect((pushSpy.mock.calls[0][0].messages[0] as any).text).toContain('乘客催單加急');
+      const pushedUrgeMsg = pushSpy.mock.calls[0][0].messages[0] as any;
+      expect(pushedUrgeMsg.type).toBe('flex');
+      expect(pushedUrgeMsg.altText).toContain('🔥 客人急需');
+      expect(JSON.stringify(pushedUrgeMsg.contents)).toContain('🔥 客人急需');
+      expect(JSON.stringify(pushedUrgeMsg.contents)).toContain('⚡ 立刻接單');
 
       // 3. 第 2 次按「催單加急」➔ 不再推司機群組，改為只通知幹部群組
       replySpy.mockClear();
