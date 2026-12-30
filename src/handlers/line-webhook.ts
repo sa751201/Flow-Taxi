@@ -58,6 +58,7 @@ import { linkDriverRichMenu, syncUserRichMenuByRole } from '../services/rich-men
 import { dispatchEngine } from '../app.js';
 import { calculateFare } from '../services/fare-calculator.js';
 import { isGroupAllowed, isAdminGroup } from '../services/group-whitelist.js';
+import { recordObservedGroup } from '../services/observed-groups.js';
 import { handleAdminGroupCommand, isManualTakeoverActive } from '../services/admin-control.js';
 import { checkSilentQuestion, createSilentAlertForAdmin } from '../services/silent-questions.js';
 import { aggregateDailyStats, createDailyReportFlexMessage } from '../services/daily-reporter.js';
@@ -99,6 +100,14 @@ export async function handleLineEvents(events: WebhookEvent[]) {
   for (const event of events) {
     try {
       console.log(`[LINE Webhook] Event Type: ${event.type}`);
+
+      // 靜默記錄任何來自群組的事件（供管理員於後台查詢 Group ID，絕不在群組內發言）
+      if (event.source && event.source.type === 'group' && event.source.groupId) {
+        recordObservedGroup(event.source.groupId, {
+          eventType: event.type,
+          lineClient,
+        }).catch(() => { });
+      }
 
       // 取得註冊 LIFF 網址
       const registerUrl = env.LIFF_ID
@@ -485,6 +494,16 @@ export async function handleLineEvents(events: WebhookEvent[]) {
         const replyToken = 'replyToken' in event ? event.replyToken : undefined;
         if (!replyToken) continue;
 
+        if (!isGroupAllowed(groupSource.groupId)) {
+          console.log(`🔇 [LINE Member Joined] 未授權群組 ${groupSource.groupId}，保持靜默不發言`);
+          continue;
+        }
+
+        if (await isManualTakeoverActive()) {
+          console.log(`🛑 [Manual Takeover] 人工接管中（自動回覆關閉），略過群組新成員歡迎登記卡片`);
+          continue;
+        }
+
         const joinedMembers = event.joined.members || [];
         console.log(`👋 [LINE Member Joined] 有 ${joinedMembers.length} 位新成員加入群組: ${groupSource.groupId}`);
 
@@ -498,61 +517,37 @@ export async function handleLineEvents(events: WebhookEvent[]) {
       }
 
       // ==========================================
-      // C. 處理 OA 本身被加入群組事件 (join)
+      // C. 處理 OA 本身被加入群組事件 (join) — 靜默紀錄 Group ID，絕不在群組發任何訊息
       // ==========================================
       if (event.type === 'join' && event.source && event.source.type === 'group') {
         const groupSource = event.source as webhook.GroupSource;
         const groupId = groupSource.groupId;
-        console.log(`🎉 [LINE Group Join] OA 被加入群組！GroupId: ${groupId}`);
-
         const isAllowed = isGroupAllowed(groupId);
+        const recorded = await recordObservedGroup(groupId, {
+          eventType: 'join',
+          lineClient,
+        });
 
-        if (!isAllowed) {
-          console.warn(`⛔ [Group Whitelist] 群組 ${groupId} 不在允許白名單內！發送拒絕通知並退出群組。`);
-          if ('replyToken' in event && event.replyToken) {
-            await lineClient.replyMessage({
-              replyToken: event.replyToken,
-              messages: [
-                {
-                  type: 'text',
-                  text: `⚠️【未授權的司機群組】\n\n感謝您的邀請！本派單系統目前僅提供給通過審核之合作車隊群組使用。\n\n本群組 ID 為：\n${groupId}\n\n若需開通車隊自動化派單功能，請將此群組 ID 提供給系統管理員/負責人開通授權。為維護安全，機器人將自動退出本群組。`,
-                },
-              ],
-            });
-          }
+        console.log(
+          `🔇 [LINE Group Join] OA 已靜默加入群組 | GroupId: ${groupId} | 名稱: ${recorded.groupName || '(未知)'} | 白名單: ${isAllowed}`
+        );
 
-          // 安全機制：自動主動退出未授權群組
+        if (isAllowed) {
           try {
-            await lineClient.leaveGroup(groupId);
-            console.log(`👋 [Group Whitelist] 機器人已成功退出未授權群組: ${groupId}`);
-          } catch (leaveErr: any) {
-            console.warn(`[Group Whitelist] 退出群組失敗:`, leaveErr.message);
+            await query(
+              `INSERT INTO driver_groups (group_id, name, created_at)
+               VALUES ($1, $2, now())
+               ON CONFLICT (group_id) DO NOTHING`,
+              [groupId, recorded.groupName || '司機接單群組']
+            );
+          } catch (dbErr: any) {
+            console.warn(`[DB] 記錄群組提示: ${dbErr.message}`);
           }
-          continue;
         }
 
-        try {
-          await query(
-            `INSERT INTO driver_groups (group_id, name, created_at)
-             VALUES ($1, $2, now())
-             ON CONFLICT (group_id) DO NOTHING`,
-            [groupId, '司機接單群組']
-          );
-        } catch (dbErr: any) {
-          console.warn(`[DB] 記錄群組提示: ${dbErr.message}`);
-        }
-
-        if ('replyToken' in event && event.replyToken) {
-          await lineClient.replyMessage({
-            replyToken: event.replyToken,
-            messages: [
-              {
-                type: 'text',
-                text: `🚕 叫車派單系統已連線！\n本群組 ID:\n${groupId}\n\n所有新加入群組的司機夥伴，請回覆車輛資料以開通接單資格。輸入「填資料」可隨時呼叫登記卡片。`,
-              },
-            ],
-          });
-        }
+        // 不在群組發任何訊息也不退群：
+        // - 未授權群組所有訊息會由白名單機制靜默忽略
+        // - 管理員可透過後台查詢 Group ID 並補進 Railway 環境變數，無須二次拉入群組
         continue;
       }
 

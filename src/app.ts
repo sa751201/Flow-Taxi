@@ -48,6 +48,7 @@ import { linkDriverRichMenu } from './services/rich-menu.js';
 import { isFutureReservation, formatScheduledTime, extractScheduledTimeText } from './services/reservation.js';
 import { endCustomerChatSession } from './services/order-chat.js';
 import { getDispatchMode } from './services/admin-control.js';
+import { getObservedGroups, clearObservedGroups } from './services/observed-groups.js';
 import {
   startReservationReminderWorker,
   registerReservationLifecycleHooks,
@@ -438,6 +439,25 @@ app.get('/api/config', async (req, res) => {
     timerType: ((dispatchEngine as any).timer?.constructor?.name) || 'Unknown',
     dispatchMode,
   });
+});
+
+// 後台靜默查詢已加入的群組 ID 清單（供管理員在未於群組發言的情況下取得 Group ID）
+app.get('/api/admin/observed-groups', async (_req, res) => {
+  try {
+    const groups = await getObservedGroups();
+    res.json({ success: true, count: groups.length, groups });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message, groups: [] });
+  }
+});
+
+app.delete('/api/admin/observed-groups', async (_req, res) => {
+  try {
+    await clearObservedGroups();
+    res.json({ success: true });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
 });
 
 // 司機網頁版：取得司機所在生活圈內正在派單中的訂單 (預設半徑 50 公里)
