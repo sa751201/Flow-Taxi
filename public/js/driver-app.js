@@ -2501,9 +2501,9 @@
       document.querySelectorAll('.modal-filter-type-opt').forEach((btn) => {
         const t = btn.getAttribute('data-type');
         if (t === tempOrderFilter) {
-          btn.className = 'modal-filter-type-opt py-2.5 px-2 rounded-2xl border border-[#C7FF2E] text-xs font-black transition btn-spring text-center bg-[#C7FF2E]/15 text-[#C7FF2E] shadow-sm';
+          btn.className = 'modal-filter-type-opt py-3.5 px-2.5 rounded-2xl border border-[#C7FF2E] text-base font-black transition btn-spring text-center bg-[#C7FF2E]/15 text-[#C7FF2E] shadow-sm';
         } else {
-          btn.className = 'modal-filter-type-opt py-2.5 px-2 rounded-2xl border border-[#2B2B32] text-xs font-bold transition btn-spring text-center bg-[#1A1A1E] text-neutral-300 hover:text-white';
+          btn.className = 'modal-filter-type-opt py-3.5 px-2.5 rounded-2xl border border-[#2B2B32] text-base font-bold transition btn-spring text-center bg-[#1A1A1E] text-neutral-200 hover:text-white';
         }
       });
 
@@ -2511,9 +2511,9 @@
         const d = btn.getAttribute('data-dist');
         const isColSpan = d === 'all' ? 'col-span-2 ' : '';
         if (d === tempDistanceFilter) {
-          btn.className = `modal-filter-dist-opt ${isColSpan}py-2.5 px-3 rounded-2xl border border-[#C7FF2E] text-xs font-black transition btn-spring text-center bg-[#C7FF2E]/15 text-[#C7FF2E] shadow-sm`;
+          btn.className = `modal-filter-dist-opt ${isColSpan}py-3.5 px-3 rounded-2xl border border-[#C7FF2E] text-base font-black transition btn-spring text-center bg-[#C7FF2E]/15 text-[#C7FF2E] shadow-sm`;
         } else {
-          btn.className = `modal-filter-dist-opt ${isColSpan}py-2.5 px-3 rounded-2xl border border-[#2B2B32] text-xs font-bold transition btn-spring text-center bg-[#1A1A1E] text-neutral-300 hover:text-white`;
+          btn.className = `modal-filter-dist-opt ${isColSpan}py-3.5 px-3 rounded-2xl border border-[#2B2B32] text-base font-bold transition btn-spring text-center bg-[#1A1A1E] text-neutral-200 hover:text-white`;
         }
       });
     }
@@ -2602,10 +2602,10 @@
         const s = btn.getAttribute('data-sort');
         const checkEl = btn.querySelector('.sort-check-icon');
         if (s === currentOrderSort) {
-          btn.className = 'modal-sort-opt w-full p-3.5 rounded-2xl border border-[#C7FF2E] bg-[#C7FF2E]/15 text-[#C7FF2E] text-left transition btn-spring flex items-center justify-between gap-2 shadow-sm';
+          btn.className = 'modal-sort-opt w-full p-4 rounded-2xl border border-[#C7FF2E] bg-[#C7FF2E]/15 text-[#C7FF2E] text-left transition btn-spring flex items-center justify-between gap-2 shadow-sm';
           if (checkEl) checkEl.textContent = '✓';
         } else {
-          btn.className = 'modal-sort-opt w-full p-3.5 rounded-2xl border border-[#2B2B32] bg-[#1A1A1E] text-white hover:border-[#3A3A44] text-left transition btn-spring flex items-center justify-between gap-2';
+          btn.className = 'modal-sort-opt w-full p-4 rounded-2xl border border-[#2B2B32] bg-[#1A1A1E] text-white hover:border-[#3A3A44] text-left transition btn-spring flex items-center justify-between gap-2';
           if (checkEl) checkEl.textContent = '';
         }
       });
