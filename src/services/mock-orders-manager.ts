@@ -2,7 +2,9 @@ import { query } from '../db/index.js';
 import { memoryOrders, Order } from '../db/queries/orders.js';
 import { env } from '../config/env.js';
 import { getLineClient } from './line-client.js';
-import { createGroupDispatchOrderFlexMessage } from './flex-messages.js';
+import { createGroupDispatchOrderFlexMessage, createGroupOrderCancelledFlexMessage } from './flex-messages.js';
+import { parseCustomerOrderMessage } from './order-parser.js';
+import { classifyCancelIntent, recordOrderUrge, clearOrderUrge } from './customer-intent.js';
 
 export const MOCK_ORDER_TAG = '[MOCK_SIMULATION_TEST]';
 export const LEGACY_MOCK_TAG = '[MOCK_SIMULATION_20261112]';
@@ -893,6 +895,265 @@ export async function simulateThreeReservationOrders(pushToLine: boolean = true)
       dropoff: o.dropoff_address,
       scheduledTimeText: o.scheduledTimeText,
       fare: o.fare,
+    })),
+    pushedToLine,
+  };
+}
+
+/**
+ * 模擬 2 筆即時測試單：
+ * - 第 1 張：標準即時單，保留給管理者／司機親自測試接單
+ * - 第 2 張：依真實客人截圖情境（截圖 1 廖東星換行格式＋「不要改裝車」備註），
+ *           推送後依序自動演練「20 秒後催單加急（截圖 7）」與「45 秒後單字『消』取消（截圖 1）」
+ */
+export async function simulateInstantTestPair(options?: {
+  pushToLine?: boolean;
+  runCustomerScenario?: boolean;
+}): Promise<{
+  orders: Array<{
+    id: string;
+    role: 'self_test' | 'customer_scenario';
+    pickup: string;
+    dropoff: string | null;
+    note: string | null;
+    fare: number | null;
+    scenarioTimeline?: string[];
+  }>;
+  pushedToLine: boolean;
+}> {
+  const pushToLine = options?.pushToLine !== false;
+  const runCustomerScenario = options?.runCustomerScenario !== false;
+  const suffix = Date.now().toString().slice(-4);
+
+  // 第 2 張直接使用截圖 1 真實客人原文透過新版 order-parser 解析
+  const realCustomerRawText = `給我一台車
+上車地點
+板橋民生路三段323號
+下車地點
+板橋南雅夜市
+不要改裝車`;
+  const parsedRealCustomer = parseCustomerOrderMessage(realCustomerRawText);
+
+  const pairDefs: Array<
+    MockOrderDefinition & {
+      role: 'self_test' | 'customer_scenario';
+      cleanNote?: string;
+    }
+  > = [
+    {
+      id: `mock-pair-${suffix}-self`,
+      role: 'self_test',
+      customer_id: 'mock_pair_cust_self',
+      service_type: 'city',
+      pickup_address: '台北101 (台北市信義區信義路五段7號松智路大門)',
+      pickup_lat: 25.0339,
+      pickup_lng: 121.5644,
+      dropoff_address: '台北車站 (台北市中正區北平西路3號東三門)',
+      dropoff_lat: 25.0478,
+      dropoff_lng: 121.5170,
+      passenger_count: 2,
+      distance_km: 6.1,
+      fare: 250,
+      scheduled_time: null,
+      note: `⚡ 即時 · 大門車道口招手等候 ${MOCK_ORDER_TAG}`,
+      cleanNote: '大門車道口招手等候',
+    },
+    {
+      id: `mock-pair-${suffix}-scenario`,
+      role: 'customer_scenario',
+      customer_id: 'mock_pair_cust_liao',
+      service_type: 'city',
+      pickup_address: parsedRealCustomer.pickupAddress || '板橋民生路三段323號',
+      pickup_lat: 25.0258,
+      pickup_lng: 121.4667,
+      dropoff_address: parsedRealCustomer.dropoffAddress || '板橋南雅夜市',
+      dropoff_lat: 25.0067,
+      dropoff_lng: 121.4526,
+      passenger_count: parsedRealCustomer.passengerCount || 1,
+      distance_km: 3.2,
+      fare: 140,
+      scheduled_time: null,
+      note: `⚡ 即時 · ${parsedRealCustomer.note || '不要改裝車'} ${MOCK_ORDER_TAG}`,
+      cleanNote: parsedRealCustomer.note || '不要改裝車',
+    },
+  ];
+
+  // 1. 寫入記憶體
+  for (const ord of pairDefs) {
+    memoryOrders.set(ord.id, {
+      id: ord.id,
+      customer_id: ord.customer_id,
+      service_type: ord.service_type,
+      pickup_address: ord.pickup_address,
+      pickup_lat: ord.pickup_lat,
+      pickup_lng: ord.pickup_lng,
+      dropoff_address: ord.dropoff_address || undefined,
+      dropoff_lat: ord.dropoff_lat,
+      dropoff_lng: ord.dropoff_lng,
+      passenger_count: ord.passenger_count,
+      distance_km: ord.distance_km || undefined,
+      fare: ord.fare || undefined,
+      scheduled_time: null,
+      note: ord.note,
+      status: 'dispatching',
+      created_at: new Date(),
+    });
+  }
+
+  // 2. 寫入 PostgreSQL
+  if (env.DATABASE_URL) {
+    try {
+      for (const ord of pairDefs) {
+        const sql = `
+          INSERT INTO orders (
+            id, customer_id, service_type, pickup_address, pickup_geog,
+            dropoff_address, dropoff_geog, passenger_count, distance_km, fare,
+            scheduled_time, note, status, created_at
+          ) VALUES (
+            $1, $2, $3, $4,
+            ST_SetSRID(ST_MakePoint($5, $6), 4326)::geography,
+            $7,
+            CASE WHEN $8::float IS NOT NULL AND $9::float IS NOT NULL THEN ST_SetSRID(ST_MakePoint($8, $9), 4326)::geography ELSE NULL END,
+            $10, $11, $12, NULL, $13, 'dispatching', NOW()
+          );
+        `;
+        await query(sql, [
+          ord.id,
+          ord.customer_id,
+          ord.service_type,
+          ord.pickup_address,
+          ord.pickup_lng,
+          ord.pickup_lat,
+          ord.dropoff_address,
+          ord.dropoff_lng ?? null,
+          ord.dropoff_lat ?? null,
+          ord.passenger_count,
+          ord.distance_km,
+          ord.fare,
+          ord.note,
+        ]);
+      }
+    } catch (e: any) {
+      console.warn('[Mock Manager] 寫入 2 筆即時測試單至 DB 失敗:', e.message);
+    }
+  }
+
+  // 3. 推播 2 張即時單 Flex Message 至 LINE 司機群組
+  const targetGroupId = env.DRIVER_GROUP_ID || 'C5179346ac8b2f3312cabe051ca818355';
+  let pushedToLine = false;
+  if (pushToLine && targetGroupId) {
+    try {
+      const lineClient = getLineClient();
+      const flexMessages = pairDefs.map((ord) => {
+        const bidUrl = env.LIFF_ID
+          ? `https://liff.line.me/${env.LIFF_ID}/driver/bid?orderId=${ord.id}`
+          : `https://flow-taxi-production.up.railway.app/driver/bid?orderId=${ord.id}`;
+        return createGroupDispatchOrderFlexMessage({
+          orderId: ord.id,
+          pickupAddress: ord.pickup_address,
+          dropoffAddress: ord.dropoff_address,
+          passengerCount: ord.passenger_count,
+          isReservation: false,
+          serviceType: ord.service_type,
+          note: ord.cleanNote,
+          estimatedFare: ord.fare,
+          distanceKm: ord.distance_km ?? undefined,
+          bidUrl,
+        });
+      });
+      await lineClient.pushMessage({
+        to: targetGroupId,
+        messages: flexMessages,
+      });
+      pushedToLine = true;
+      console.log('[Mock Manager] ✅ 已將 2 筆即時測試單（自測 + 客人情境）推送至 LINE 司機群組！');
+    } catch (e: any) {
+      console.warn('[Mock Manager] 推送 2 筆即時測試單至 LINE 失敗:', e.message);
+    }
+  }
+
+  // 4. 第 2 張單背景自動演練真實客人情境（20 秒後催單加急 ➔ 45 秒後單字「消」取消）
+  const scenarioOrderDef = pairDefs[1];
+  const scenarioTimeline: string[] = [];
+  if (runCustomerScenario && pushToLine && targetGroupId) {
+    scenarioTimeline.push(
+      'T+0s：以截圖 1 廖東星原文（換行地址＋「不要改裝車」）解析建單並推送新版 Flex 卡片',
+      'T+20s：若尚無人接單，模擬截圖 7 客人第 1 次催單加急（推司機群組催單提醒）',
+      'T+45s：若尚無人接單，模擬截圖 1 客人傳單字「消」取消（秒取消並推群組取消卡片）'
+    );
+
+    const scenarioOrderId = scenarioOrderDef.id;
+    const shortId = scenarioOrderId.slice(-4);
+    const bidUrl = env.LIFF_ID
+      ? `https://liff.line.me/${env.LIFF_ID}/driver/bid?orderId=${scenarioOrderId}`
+      : `https://flow-taxi-production.up.railway.app/driver/bid?orderId=${scenarioOrderId}`;
+
+    // T+20s：模擬客人第 1 次催單加急
+    setTimeout(async () => {
+      try {
+        const liveOrd = memoryOrders.get(scenarioOrderId);
+        if (!liveOrd || liveOrd.status !== 'dispatching' || liveOrd.driver_id) return;
+
+        const urge = recordOrderUrge(scenarioOrderId);
+        if (urge.action === 'notify_driver_group') {
+          const lineClient = getLineClient();
+          await lineClient.pushMessage({
+            to: targetGroupId,
+            messages: [
+              {
+                type: 'text',
+                text: `🔥【乘客催單加急】訂單 #${shortId}\n🟢 上車：${liveOrd.pickup_address}\n🔴 下車：${liveOrd.dropoff_address || '乘客指定'}\n⏰ 乘客正在等候中，附近有空車的夥伴請優先支援接單！\n👉 立即接單：${bidUrl}`,
+              },
+            ],
+          });
+          console.log(`[Mock Scenario] ✅ T+20s 已為情境單 #${shortId} 推送第 1 次催單加急至司機群組`);
+        }
+      } catch (err: any) {
+        console.warn('[Mock Scenario] T+20s 催單模擬失敗:', err.message);
+      }
+    }, 20000);
+
+    // T+45s：模擬客人傳單字「消」觸發明確取消
+    setTimeout(async () => {
+      try {
+        const liveOrd = memoryOrders.get(scenarioOrderId);
+        if (!liveOrd || liveOrd.status !== 'dispatching' || liveOrd.driver_id) return;
+
+        const intent = classifyCancelIntent('消', { hasActiveOrder: true, hasWaitingOrder: true });
+        if (intent === 'explicit_cancel') {
+          liveOrd.status = 'cancelled';
+          liveOrd.cancelled_at = new Date();
+          clearOrderUrge(scenarioOrderId);
+          if (env.DATABASE_URL) {
+            await query(`UPDATE orders SET status = 'cancelled', cancelled_at = now() WHERE id = $1;`, [scenarioOrderId]).catch(() => {});
+          }
+          const lineClient = getLineClient();
+          const cancelFlex = createGroupOrderCancelledFlexMessage({
+            orderId: scenarioOrderId,
+            pickupAddress: liveOrd.pickup_address,
+            dropoffAddress: liveOrd.dropoff_address || undefined,
+          });
+          await lineClient.pushMessage({
+            to: targetGroupId,
+            messages: [cancelFlex],
+          });
+          console.log(`[Mock Scenario] ✅ T+45s 模擬客人輸入單字「消」，已取消情境單 #${shortId} 並推播群組取消卡片`);
+        }
+      } catch (err: any) {
+        console.warn('[Mock Scenario] T+45s 單字取消模擬失敗:', err.message);
+      }
+    }, 45000);
+  }
+
+  return {
+    orders: pairDefs.map((o) => ({
+      id: o.id,
+      role: o.role,
+      pickup: o.pickup_address,
+      dropoff: o.dropoff_address,
+      note: o.cleanNote || null,
+      fare: o.fare,
+      ...(o.role === 'customer_scenario' ? { scenarioTimeline } : {}),
     })),
     pushedToLine,
   };

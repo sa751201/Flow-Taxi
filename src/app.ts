@@ -62,6 +62,7 @@ import {
   purgeMockOrders,
   simulateThreeInstantOrders,
   simulateThreeReservationOrders,
+  simulateInstantTestPair,
   simulateTestMixOrders,
 } from './services/mock-orders-manager.js';
 
@@ -1433,6 +1434,21 @@ app.post(['/api/mock-orders/simulate-reservations', '/api/admin/mock-orders/simu
       success: true,
       ...result,
       message: `已成功建立 3 筆模擬預約單${result.pushedToLine ? '並推送至 LINE 司機群組' : ''}！`,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post(['/api/mock-orders/simulate-instant-pair', '/api/admin/mock-orders/simulate-instant-pair'], async (req, res) => {
+  try {
+    const pushToLine = req.body?.pushToLine !== false;
+    const runCustomerScenario = req.body?.runCustomerScenario !== false;
+    const result = await simulateInstantTestPair({ pushToLine, runCustomerScenario });
+    res.json({
+      success: true,
+      ...result,
+      message: `已成功建立 2 筆即時測試單（1 張自測 + 1 張客人真實情境演練）${result.pushedToLine ? '並推送至 LINE 司機群組' : ''}！`,
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
