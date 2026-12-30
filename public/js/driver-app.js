@@ -1462,8 +1462,7 @@
           distUnitText = '公里';
         }
 
-        // 預估車資（移入右側接單按鈕上方換行顯示）與乘客人數（非必填，移入頂部標籤列）
-        const fareAmountText = ord.fare ? `$${ord.fare}` : (ord.fare_type === 'fixed' ? '一口價' : '');
+        // 乘客人數（非必填，移入頂部標籤列）
         const passengerCountVal = Number(ord.passenger_count || ord.passengers || 0);
 
         // 拆分上下車主地標 (粗體) 與細項地址 (細體)
@@ -1560,12 +1559,11 @@
               </div>
             </div>
 
-            <!-- 右側接單主操作按鈕 ($金額顯示於「接單」上方換行) -->
+            <!-- 右側接單主操作按鈕 -->
             <div class="w-20 sm:w-24 shrink-0 flex items-stretch">
               <a href="${bidUrl}"
-                 class="w-full rounded-2xl bg-[#C7FF2E] hover:bg-[#bbf022] text-[#0F0F0F] font-black flex flex-col items-center justify-center gap-1 ${activeSizeStyle.btnBidClass} btn-spring shadow-lg shadow-[#C7FF2E]/25 transition tracking-wider"
+                 class="w-full rounded-2xl bg-[#C7FF2E] hover:bg-[#bbf022] text-[#0F0F0F] font-black flex flex-col items-center justify-center ${activeSizeStyle.btnBidClass} btn-spring shadow-lg shadow-[#C7FF2E]/25 transition tracking-wider"
                  onclick="window.__triggerHaptic && window.__triggerHaptic('medium')">
-                ${fareAmountText ? `<span class="text-sm sm:text-base font-black leading-tight tracking-tight">${fareAmountText}</span>` : ''}
                 <span class="text-base sm:text-lg font-black leading-tight">接單</span>
               </a>
             </div>
