@@ -1205,8 +1205,13 @@
         animateNumberTicker(countBadge, prev, orders.length, 160);
       }
 
-      const mapSubtext = document.getElementById('map-status-subtext');
-      if (mapSubtext) mapSubtext.textContent = `已偵測到 ${orders.length} 張可搶訂單`;
+      const mapCountEl = document.getElementById('map-radar-order-count');
+      if (mapCountEl) {
+        mapCountEl.textContent = String(orders.length);
+      } else {
+        const mapSubtext = document.getElementById('map-status-subtext');
+        if (mapSubtext) mapSubtext.textContent = `半徑 1.5 km 內，${orders.length} 張可搶訂單`;
+      }
     } catch (e) {
       console.warn('[Driver App] 查詢周邊訂單失敗:', e);
     }

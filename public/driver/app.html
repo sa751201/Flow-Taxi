@@ -519,15 +519,14 @@
 
         <!-- Floating Bottom Drawer on Map (固定於底部選單正上方，絕不重疊切到 Dock) -->
         <div id="map-radar-tooltip" class="map-floating-ctrl fixed left-0 right-0 max-w-md mx-auto px-3 pointer-events-none">
-          <div class="pointer-events-auto bg-[#16161A]/95 backdrop-blur-md rounded-2xl p-3.5 shadow-2xl border border-[#2E2E38] flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2.5">
-              <span class="w-3 h-3 rounded-full bg-[#C7FF2E] animate-ping"></span>
-              <div>
-                <p class="text-xs font-extrabold text-[#F3F4F6]">半徑 1.5km 叫車雷達啟動中</p>
-                <p id="map-status-subtext" class="text-[11px] text-[#A1A1AA]">已偵測到 0 張可搶訂單</p>
-              </div>
+          <div class="pointer-events-auto bg-[#16161A]/95 backdrop-blur-md rounded-2xl px-3.5 py-3 shadow-2xl border border-[#2E2E38] flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0 flex-1">
+              <span class="w-2.5 h-2.5 rounded-full bg-[#C7FF2E] animate-ping shrink-0"></span>
+              <p id="map-status-subtext" class="text-[15px] sm:text-base font-black text-[#F3F4F6] whitespace-nowrap truncate leading-none">
+                半徑 1.5 km 內，<span id="map-radar-order-count" class="text-[#C7FF2E]">0</span> 張可搶訂單
+              </p>
             </div>
-            <button id="btn-map-show-list" type="button" class="px-4 py-2 rounded-full bg-[#C7FF2E] hover:bg-[#B8F020] text-[#0F0F0F] text-xs font-black transition active:scale-95">
+            <button id="btn-map-show-list" type="button" class="px-3.5 py-2 rounded-full bg-[#C7FF2E] hover:bg-[#B8F020] text-[#0F0F0F] text-sm font-black transition active:scale-95 shrink-0 whitespace-nowrap cursor-pointer">
               檢視清單
             </button>
           </div>
