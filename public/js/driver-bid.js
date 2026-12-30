@@ -727,6 +727,32 @@ function showError(msg) {
   }
 }
 
+function goBackFromBidPage() {
+  triggerHaptic('light');
+  const urlParams = new URLSearchParams(window.location.search);
+  const isWebSource = urlParams.get('source') === 'web';
+  const sameOriginReferrer =
+    document.referrer && document.referrer.startsWith(window.location.origin);
+
+  if (sameOriginReferrer && window.history.length > 1) {
+    window.history.back();
+    return;
+  }
+
+  if (isWebSource) {
+    window.location.href = '/driver/app';
+    return;
+  }
+
+  if (window.history.length > 1) {
+    window.history.back();
+    return;
+  }
+
+  closeLiffWindow({ skipOaFallback: true });
+}
+window.goBackFromBidPage = goBackFromBidPage;
+
 function closeLiffWindow(options = {}) {
   try {
     if (typeof liff !== 'undefined' && liff.isInClient && liff.isInClient()) {
