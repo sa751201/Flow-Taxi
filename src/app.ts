@@ -315,7 +315,17 @@ const lineConfig = {
   channelAccessToken: env.LINE_CHANNEL_ACCESS_TOKEN || '',
 };
 
-app.post('/webhook', middleware(lineConfig), async (req, res) => {
+// 若新建立的服務尚未填入 LINE_CHANNEL_SECRET，優雅降級回傳 503 而不讓整個伺服器啟動崩潰
+const lineWebhookMiddleware: express.RequestHandler = env.LINE_CHANNEL_SECRET
+  ? middleware(lineConfig)
+  : (_req, res) => {
+      console.warn('[LINE Webhook] 尚未設定 LINE_CHANNEL_SECRET，請先於 Railway Variables 填入新官方帳號金鑰');
+      return res.status(503).json({
+        error: 'LINE_CHANNEL_SECRET is not configured yet.',
+      });
+    };
+
+app.post('/webhook', lineWebhookMiddleware, async (req, res) => {
   try {
     const body = req.body as webhook.CallbackRequest;
     // 非同步處理事件，立即回應 200 給 LINE (避免 LINE webhook 逾時)
