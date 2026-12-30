@@ -392,7 +392,6 @@ export function createGroupDispatchOrderFlexMessage(params: {
   shortTripUrl?: string;
 }): messagingApi.FlexMessage {
   const isDropoffSpecified = Boolean(params.dropoffAddress && params.dropoffAddress.trim());
-  const hasDetailedDropoff = isDetailedDropoffAddress(params.dropoffAddress);
   const fixedRouteText = params.fixedRoute?.trim() || '';
   const isAirport = params.serviceType === 'airport';
   const compactTime = formatCompactScheduledTime(params.scheduledTimeText);
@@ -414,7 +413,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
       text: pickupParts.primary || params.pickupAddress,
       color: '#0f172a',
       weight: 'bold',
-      size: 'md',
+      size: 'lg',
       wrap: true,
     },
   ];
@@ -424,7 +423,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
       text: pickupParts.detail,
       color: '#64748b',
       weight: 'regular',
-      size: 'xs',
+      size: 'sm',
       wrap: true,
       margin: 'xs',
     });
@@ -437,7 +436,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
       text: isDropoffSpecified ? dropoffParts.primary : '乘客上車後說明',
       color: isDropoffSpecified ? '#0f172a' : '#64748b',
       weight: isDropoffSpecified ? 'bold' : 'regular',
-      size: isDropoffSpecified ? 'md' : 'sm',
+      size: isDropoffSpecified ? 'lg' : 'md',
       wrap: true,
     },
   ];
@@ -447,7 +446,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
       text: dropoffParts.detail,
       color: '#64748b',
       weight: 'regular',
-      size: 'xs',
+      size: 'sm',
       wrap: true,
       margin: 'xs',
     });
@@ -463,9 +462,9 @@ export function createGroupDispatchOrderFlexMessage(params: {
         {
           type: 'box',
           layout: 'vertical',
-          width: '24px',
-          height: '24px',
-          cornerRadius: '12px',
+          width: '28px',
+          height: '28px',
+          cornerRadius: '14px',
           backgroundColor: '#dcfce7',
           borderColor: '#16a34a',
           borderWidth: '1px',
@@ -477,7 +476,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
               type: 'text',
               text: '上',
               color: '#15803d',
-              size: 'xs',
+              size: 'sm',
               weight: 'bold',
               align: 'center',
             },
@@ -500,9 +499,9 @@ export function createGroupDispatchOrderFlexMessage(params: {
         {
           type: 'box',
           layout: 'vertical',
-          width: '24px',
-          height: '24px',
-          cornerRadius: '12px',
+          width: '28px',
+          height: '28px',
+          cornerRadius: '14px',
           backgroundColor: '#f1f5f9',
           borderColor: '#94a3b8',
           borderWidth: '1px',
@@ -514,7 +513,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
               type: 'text',
               text: '下',
               color: '#475569',
-              size: 'xs',
+              size: 'sm',
               weight: 'bold',
               align: 'center',
             },
@@ -538,7 +537,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
           type: 'text',
           text: '👥 人數：',
           color: '#64748b',
-          size: 'sm',
+          size: 'md',
           flex: 0,
         },
         {
@@ -546,7 +545,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
           text: `${params.passengerCount || 1} 人`,
           color: '#0284c7',
           weight: 'bold',
-          size: 'sm',
+          size: 'md',
           wrap: true,
           flex: 1,
         },
@@ -564,7 +563,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
           type: 'text',
           text: '🛣️ 指定路線：',
           color: '#64748b',
-          size: 'sm',
+          size: 'md',
           flex: 0,
         },
         {
@@ -572,7 +571,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
           text: fixedRouteText,
           color: '#7c3aed',
           weight: 'bold',
-          size: 'sm',
+          size: 'md',
           wrap: true,
           flex: 1,
         },
@@ -590,7 +589,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
           type: 'text',
           text: '✈️ 航班編號：',
           color: '#64748b',
-          size: 'sm',
+          size: 'md',
           flex: 0,
         },
         {
@@ -598,7 +597,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
           text: params.flightNumber.trim(),
           color: '#0f172a',
           weight: 'bold',
-          size: 'sm',
+          size: 'md',
           wrap: true,
           flex: 1,
         },
@@ -616,7 +615,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
           type: 'text',
           text: '🧳 行李件數：',
           color: '#64748b',
-          size: 'sm',
+          size: 'md',
           flex: 0,
         },
         {
@@ -624,7 +623,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
           text: params.luggage.trim(),
           color: '#b45309',
           weight: 'bold',
-          size: 'sm',
+          size: 'md',
           wrap: true,
           flex: 1,
         },
@@ -648,7 +647,7 @@ export function createGroupDispatchOrderFlexMessage(params: {
           text: '備註：',
           color: '#d97706',
           weight: 'bold',
-          size: 'xs',
+          size: 'sm',
           flex: 0,
         },
         {
@@ -656,75 +655,12 @@ export function createGroupDispatchOrderFlexMessage(params: {
           text: params.note.trim(),
           color: '#92400e',
           weight: 'bold',
-          size: 'xs',
+          size: 'sm',
           wrap: true,
           flex: 1,
         },
       ],
     });
-  }
-
-  // 需求: 當使用者沒有詳細下車地址時，接單不顯示金額 (只有在有填詳細下車地址或為常客固定金額且計算出有效預估車資時才顯示金額)
-  if (
-    (hasDetailedDropoff || Boolean(fixedRouteText) || Boolean(params.fareBreakdown?.includes('常客'))) &&
-    params.estimatedFare !== undefined &&
-    params.estimatedFare !== null &&
-    Number(params.estimatedFare) > 0
-  ) {
-    const fareText = `$${params.estimatedFare}`;
-    const detailText = params.fareBreakdown
-      ? `（${params.fareBreakdown}）`
-      : '';
-
-    const fareSpans: messagingApi.FlexSpan[] = [
-      {
-        type: 'span',
-        text: `${fareText}${detailText}`,
-        color: '#b45309',
-        weight: 'bold',
-        size: 'sm',
-      },
-    ];
-    if (params.distanceKm && Number(params.distanceKm) > 0) {
-      fareSpans.push({
-        type: 'span',
-        text: `  · 全程約 ${Math.round(Number(params.distanceKm))} 公里`,
-        color: '#64748b',
-        weight: 'regular',
-        size: 'xs',
-      });
-    }
-
-    bodyContents.push(
-      {
-        type: 'separator',
-        color: '#f1f5f9',
-        margin: 'md',
-      } as messagingApi.FlexSeparator,
-      {
-        type: 'box',
-        layout: 'horizontal',
-        spacing: 'sm',
-        margin: 'md',
-        alignItems: 'center',
-        contents: [
-          {
-            type: 'text',
-            text: '💰 預估車資：',
-            color: '#b45309',
-            size: 'sm',
-            weight: 'bold',
-            flex: 0,
-          },
-          {
-            type: 'text',
-            wrap: true,
-            flex: 1,
-            contents: fareSpans,
-          },
-        ],
-      }
-    );
   }
 
   bodyContents.push(
@@ -768,7 +704,6 @@ export function createGroupDispatchOrderFlexMessage(params: {
     {
       type: 'box',
       layout: 'horizontal',
-      justifyContent: 'space-between',
       alignItems: 'center',
       spacing: 'sm',
       contents: [
@@ -777,18 +712,9 @@ export function createGroupDispatchOrderFlexMessage(params: {
           text: headerCategoryText,
           color: '#ffffff',
           weight: 'bold',
-          size: 'md',
+          size: 'lg',
           wrap: true,
           flex: 1,
-        },
-        {
-          type: 'text',
-          text: '30秒搶單中',
-          color: '#facc15',
-          size: 'xs',
-          weight: 'bold',
-          flex: 0,
-          align: 'end',
         },
       ],
     },

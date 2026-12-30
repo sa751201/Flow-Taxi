@@ -40,18 +40,34 @@ describe('createWelcomeServiceMessage', () => {
 });
 
 describe('createGroupDispatchOrderFlexMessage', () => {
-  it('群組廣播派單卡片右上角應顯示「30秒搶單中」', () => {
+  it('群組廣播派單卡片應移除「30秒搶單中」與「預估車資」，並將除預約時間外之文字放大一個等級', () => {
     const flexMsg = createGroupDispatchOrderFlexMessage({
       orderId: 'order-30s',
-      pickupAddress: '台北101',
-      dropoffAddress: '台北車站',
-      passengerCount: 1,
+      pickupAddress: '台北101 (台北市信義區信義路五段7號)',
+      dropoffAddress: '台北車站 (台北市中正區北平西路3號)',
+      passengerCount: 2,
+      estimatedFare: 250,
+      distanceKm: 6,
+      note: '大門招手',
       bidUrl: 'https://example.com/bid',
     });
 
     const bubble = flexMsg.contents as any;
-    expect(JSON.stringify(bubble.header)).toContain('30秒搶單中');
-    expect(JSON.stringify(bubble.header)).not.toContain('60秒搶單中');
+    const headerJson = JSON.stringify(bubble.header);
+    const bodyJson = JSON.stringify(bubble.body);
+
+    // 移除「30秒搶單中」與「預估車資」
+    expect(headerJson).not.toContain('30秒搶單中');
+    expect(headerJson).not.toContain('60秒搶單中');
+    expect(bodyJson).not.toContain('預估車資');
+    expect(bodyJson).not.toContain('$250');
+
+    // 字體放大一級：標題 lg、主地標 lg、副地址 sm、人數 md、備註 sm
+    expect(headerJson).toContain('"text":"⚡ 即時單","color":"#ffffff","weight":"bold","size":"lg"');
+    expect(bodyJson).toContain('"text":"台北101","color":"#0f172a","weight":"bold","size":"lg"');
+    expect(bodyJson).toContain('"text":"台北市信義區信義路五段7號","color":"#64748b","weight":"regular","size":"sm"');
+    expect(bodyJson).toContain('"text":"👥 人數：","color":"#64748b","size":"md"');
+    expect(bodyJson).toContain('"text":"大門招手","color":"#92400e","weight":"bold","size":"sm"');
   });
 
   it('若使用者沒有詳細下車地址（如空白或僅填行政區「台北市信義區」），接單卡片不應顯示金額', () => {
