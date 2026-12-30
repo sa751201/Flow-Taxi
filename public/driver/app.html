@@ -358,42 +358,45 @@
         <div id="active-trip-card" class="hidden rounded-3xl bg-gradient-to-br from-[#141416] to-[#18181D] text-white p-5 shadow-2xl border-2 border-[#C7FF2E]/60 space-y-3.5 relative overflow-hidden glow-active-trip">
           <div class="absolute -right-10 -bottom-10 w-36 h-36 rounded-full bg-[#C7FF2E]/10 blur-xl pointer-events-none"></div>
 
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between gap-2">
             <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#C7FF2E]/15 text-[#C7FF2E] text-xs font-black border border-[#C7FF2E]/40">
               <span class="w-2 h-2 rounded-full bg-[#C7FF2E] animate-ping"></span>
               <span id="active-card-stage-badge">🔔 進行中任務：已接單</span>
             </span>
-            <span id="active-card-order-id" class="text-xs text-neutral-400 font-mono font-bold bg-[#1e1e24] px-2 py-0.5 rounded-md border border-[#2e2e36]">#----</span>
-          </div>
-
-          <div class="space-y-2 pt-1">
-            <div class="flex items-start gap-2.5">
-              <span class="text-[#C7FF2E] font-bold text-sm shrink-0 mt-0.5">🟢 上車</span>
-              <p id="active-card-pickup" class="text-sm font-black text-white leading-snug">載入中...</p>
-            </div>
-            <div class="flex items-start gap-2.5">
-              <span class="text-neutral-400 font-bold text-sm shrink-0 mt-0.5">🔴 下車</span>
-              <p id="active-card-dropoff" class="text-sm font-bold text-neutral-300 leading-snug">載入中...</p>
-            </div>
-          </div>
-
-          <div class="pt-2 border-t border-[#26262B] flex items-center justify-between text-xs text-neutral-400">
-            <span id="active-card-passenger">乘客 1 人</span>
-            <span id="active-card-fare" class="font-extrabold text-[#C7FF2E]">跳錶計費</span>
-          </div>
-
-          <!-- 快捷操作動作群組 -->
-          <div class="grid grid-cols-2 gap-2 pt-1">
-            <button id="btn-active-card-action" type="button" class="w-full py-2.5 px-3 rounded-2xl bg-[#C7FF2E] hover:bg-[#B8F020] text-[#0F0F0F] text-xs font-black shadow-md shadow-[#C7FF2E]/20 transition flex items-center justify-center gap-1.5 btn-spring tracking-wider">
-              <span id="active-card-action-icon">🔔</span>
-              <span id="active-card-action-text">到點回報</span>
+            <button id="btn-active-card-chat" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#22222A] hover:bg-[#2C2C38] active:scale-95 text-[#C7FF2E] text-xs font-black border border-[#C7FF2E]/45 transition shadow-sm shrink-0 cursor-pointer">
+              <span>💬</span>
+              <span>與乘客對話</span>
             </button>
-            <button id="btn-active-card-nav" type="button" class="w-full py-2.5 px-3 rounded-2xl bg-[#222226] hover:bg-[#2C2C34] text-neutral-100 text-xs font-bold border border-[#33333C] transition flex items-center justify-center gap-1.5 btn-spring">
+          </div>
+
+          <div class="space-y-2.5 pt-1">
+            <div class="flex items-start gap-2.5">
+              <span class="w-7 h-7 rounded-full border-2 border-[#C7FF2E]/70 bg-[#C7FF2E]/10 text-[#C7FF2E] text-sm font-black inline-flex items-center justify-center shrink-0 mt-0.5">上</span>
+              <p id="active-card-pickup" class="text-base font-black text-white leading-snug">載入中...</p>
+            </div>
+            <div class="flex items-start gap-2.5">
+              <span class="w-7 h-7 rounded-full border-2 border-neutral-500/70 bg-neutral-800/80 text-neutral-300 text-sm font-black inline-flex items-center justify-center shrink-0 mt-0.5">下</span>
+              <p id="active-card-dropoff" class="text-base font-bold text-neutral-200 leading-snug">載入中...</p>
+            </div>
+          </div>
+
+          <div class="pt-2 border-t border-[#26262B] flex items-center justify-between text-sm text-neutral-300">
+            <span id="active-card-passenger" class="font-bold">乘客 1 人</span>
+            <span id="active-card-fare" class="font-black text-[#C7FF2E] text-base">跳錶計費</span>
+          </div>
+
+          <!-- 快捷操作動作群組 (放大按鈕文字與點擊面積) -->
+          <div class="grid grid-cols-2 gap-2.5 pt-1">
+            <button id="btn-active-card-action" type="button" class="w-full py-3.5 px-3 rounded-2xl bg-[#C7FF2E] hover:bg-[#B8F020] text-[#0F0F0F] text-base font-black shadow-md shadow-[#C7FF2E]/20 transition flex items-center justify-center gap-1.5 btn-spring tracking-wide">
+              <span id="active-card-action-icon">📍</span>
+              <span id="active-card-action-text">我已抵達上車點</span>
+            </button>
+            <button id="btn-active-card-nav" type="button" class="w-full py-3.5 px-3 rounded-2xl bg-[#222226] hover:bg-[#2C2C34] text-white text-base font-black border border-[#383842] transition flex items-center justify-center gap-1.5 btn-spring tracking-wide">
               <span>🗺️ 全螢幕導航</span>
             </button>
           </div>
           <!-- 當已到點等待客上時，顯示「客人未出現」按鈕 -->
-          <button id="btn-active-card-no-show" type="button" class="hidden w-full py-2 px-3 rounded-2xl bg-rose-950/60 hover:bg-rose-900/80 text-rose-300 border border-rose-500/40 text-xs font-bold transition flex items-center justify-center gap-1.5 btn-spring">
+          <button id="btn-active-card-no-show" type="button" class="hidden w-full py-3 px-3 rounded-2xl bg-rose-950/60 hover:bg-rose-900/80 text-rose-200 border border-rose-500/45 text-sm font-black transition flex items-center justify-center gap-1.5 btn-spring">
             <span>🚫</span>
             <span>客人未出現（取消並補 1 點補單點數）</span>
           </button>
@@ -811,23 +814,35 @@
       </section>
 
       <!-- ------------------------------------------------------------
-           VIEW E: Trip History View (歷史接單紀錄)
+           VIEW E: Trip History View (接單紀錄：進行中 / 已完結 分頁)
            ------------------------------------------------------------ -->
       <section id="view-history" class="hidden flex-col p-4 space-y-3.5 pb-32">
         <div class="flex items-center justify-between px-1">
           <h3 class="text-2xl font-black text-white tracking-tight flex items-center gap-2">
-            <span>歷史接單紀錄</span>
-            <span id="history-total-badge" class="px-2.5 py-0.5 rounded-full bg-[#C7FF2E]/15 text-[#C7FF2E] text-xs font-black border border-[#C7FF2E]/30">0 筆</span>
+            <span>接單紀錄</span>
+            <span id="history-total-badge" class="text-2xl font-black text-[#C7FF2E]">0</span>
           </h3>
-          <button id="btn-refresh-history" type="button" class="p-2 rounded-full bg-[#18181C] hover:bg-[#222228] text-neutral-300 transition" title="重新整理">
+          <button id="btn-refresh-history" type="button" class="p-2.5 rounded-full bg-[#18181C] hover:bg-[#222228] text-neutral-300 border border-[#2B2B34] transition cursor-pointer" title="重新整理">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
             </svg>
           </button>
         </div>
 
-        <div id="history-orders-list" class="space-y-2.5 text-xs">
-          <p class="text-neutral-400 text-center py-8">載入歷史紀錄中...</p>
+        <!-- 分頁 Tab：進行中（即時 + 預約）/ 已完結 -->
+        <div class="grid grid-cols-2 gap-2 p-1.5 rounded-2xl bg-[#141418] border border-[#26262E]">
+          <button id="history-tab-active" type="button" class="py-2.5 px-3 rounded-xl bg-[#C7FF2E] text-[#0F0F0F] text-base font-black transition flex items-center justify-center gap-2 cursor-pointer">
+            <span>進行中</span>
+            <span id="history-active-count" class="px-2 py-0.5 rounded-full bg-[#0F0F0F]/15 text-[#0F0F0F] text-xs font-black">0</span>
+          </button>
+          <button id="history-tab-completed" type="button" class="py-2.5 px-3 rounded-xl bg-transparent text-neutral-300 hover:text-white text-base font-bold transition flex items-center justify-center gap-2 cursor-pointer">
+            <span>已完結</span>
+            <span id="history-completed-count" class="px-2 py-0.5 rounded-full bg-[#24242C] text-neutral-300 text-xs font-black">0</span>
+          </button>
+        </div>
+
+        <div id="history-orders-list" class="space-y-3 text-sm">
+          <p class="text-neutral-400 text-center py-8">載入接單紀錄中...</p>
         </div>
       </section>
 

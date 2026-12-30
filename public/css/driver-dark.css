@@ -154,10 +154,28 @@ textarea {
   color: #f3f4f6 !important;
   border: 1px solid #2e2e38;
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55) !important;
+  border-radius: 20px !important;
+}
+
+.leaflet-popup-content {
+  margin: 14px 16px !important;
+  box-sizing: border-box !important;
+}
+
+.leaflet-container a.map-order-popup-btn {
+  color: #ffffff !important;
+  text-decoration: none !important;
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 100% !important;
+  box-sizing: border-box !important;
 }
 
 .leaflet-container a.leaflet-popup-close-button {
   color: #a1a1aa !important;
+  top: 8px !important;
+  right: 8px !important;
 }
 
 .leaflet-container a.leaflet-popup-close-button:hover {

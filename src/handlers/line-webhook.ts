@@ -51,6 +51,7 @@ import {
   endCustomerChatSession,
   getCustomerChatOrderId,
   isCustomerInChatSession,
+  getDriverChatOrderId,
   resolveOrderForCommunication,
   forwardMessageToDriver,
   forwardMessageToPassenger,
@@ -2419,9 +2420,23 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
             if (currentUserId) {
               const driver = await getDriverById(currentUserId);
               if (driver && driver.registered) {
-                const driverOrder =
-                  (await getActiveOrderByDriverId(currentUserId)) ||
-                  (await getScheduledOrdersByDriverId(currentUserId))[0];
+                let driverOrder: Order | undefined;
+                const lockedOrderId = getDriverChatOrderId(currentUserId);
+                if (lockedOrderId) {
+                  const locked = await getOrderById(lockedOrderId);
+                  if (
+                    locked &&
+                    locked.driver_id === currentUserId &&
+                    ['accepted', 'arrived', 'picked_up'].includes(locked.status)
+                  ) {
+                    driverOrder = locked;
+                  }
+                }
+                if (!driverOrder) {
+                  driverOrder =
+                    (await getActiveOrderByDriverId(currentUserId)) ||
+                    (await getScheduledOrdersByDriverId(currentUserId))[0];
+                }
                 if (driverOrder && driverOrder.customer_id) {
                   const forwarded = await forwardMessageToPassenger(driverOrder, currentUserId, text);
                   if (forwarded) {

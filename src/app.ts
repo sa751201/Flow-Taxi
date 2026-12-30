@@ -45,8 +45,13 @@ import {
   createGroupOrderCompletedFlexMessage,
 } from './services/flex-messages.js';
 import { linkDriverRichMenu } from './services/rich-menu.js';
-import { isFutureReservation, formatScheduledTime, extractScheduledTimeText } from './services/reservation.js';
-import { endCustomerChatSession } from './services/order-chat.js';
+import { isFutureReservation, isReservationOrder, formatScheduledTime, extractScheduledTimeText } from './services/reservation.js';
+import {
+  startCustomerChatSession,
+  endCustomerChatSession,
+  setDriverChatSession,
+  clearDriverChatSession,
+} from './services/order-chat.js';
 import { getDispatchMode } from './services/admin-control.js';
 import { getObservedGroups, clearObservedGroups } from './services/observed-groups.js';
 import {
@@ -578,13 +583,86 @@ app.get('/api/route', async (req, res) => {
   }
 });
 
-// 司機網頁版：查詢司機歷史訂單清單 (右上角選單)
+// 司機網頁版：查詢司機接單紀錄清單（包含進行中即時/預約單與已完結訂單，上限 50 筆）
 app.get('/api/driver/:driverId/history-orders', async (req, res) => {
   try {
-    const history = await getOrdersByDriverId(req.params.driverId, 20);
-    res.json({ success: true, orders: history });
+    const history = await getOrdersByDriverId(req.params.driverId, 50);
+    const enriched = history.map((ord) => {
+      const isArrived =
+        ord.status === 'accepted' &&
+        (Boolean(ord.note?.includes('[DRIVER_ARRIVED]')) || Boolean((ord as any).driver_arrived));
+      return {
+        ...ord,
+        status: isArrived ? 'arrived' : ord.status,
+        is_arrived: isArrived,
+        is_reservation: isReservationOrder(ord),
+        scheduled_time_text: extractScheduledTimeText(ord) || null,
+      };
+    });
+    res.json({ success: true, orders: enriched });
   } catch (err: any) {
     res.status(500).json({ error: err.message, orders: [] });
+  }
+});
+
+// 司機網頁版：點選「與乘客對話」➔ 綁定司機與該筆訂單的 1:1 OA 轉發會話並回傳官方帳號連結
+app.post('/api/driver/open-passenger-chat', async (req, res) => {
+  try {
+    const { orderId, driverId } = req.body || {};
+    if (!orderId) {
+      return res.status(400).json({ error: '缺少 orderId' });
+    }
+    const order = await getOrderById(orderId);
+    if (!order) {
+      return res.status(404).json({ error: '找不到該訂單' });
+    }
+
+    const effectiveDriverId = driverId || order.driver_id || '';
+    if (effectiveDriverId) {
+      setDriverChatSession(effectiveDriverId, order.id);
+    }
+    if (
+      order.customer_id &&
+      order.customer_id !== 'UNKNOWN_CUSTOMER' &&
+      !order.customer_id.startsWith('mock_') &&
+      !order.customer_id.startsWith('DEV_')
+    ) {
+      startCustomerChatSession(order.customer_id, order.id);
+    }
+
+    // 若司機有真實 LINE User ID，於 1:1 OA 先發一則對話引導訊息（失敗不影響開啟連結）
+    if (
+      effectiveDriverId &&
+      effectiveDriverId !== 'driver_guest' &&
+      !effectiveDriverId.startsWith('mock_') &&
+      !effectiveDriverId.startsWith('DEV_') &&
+      /^U[0-9a-f]{32}$/i.test(effectiveDriverId)
+    ) {
+      try {
+        const lineClient = getLineClient();
+        await lineClient.pushMessage({
+          to: effectiveDriverId,
+          messages: [
+            {
+              type: 'text',
+              text: `💬【已開啟與乘客對話】\n上車：${order.pickup_address}\n${order.dropoff_address ? `下車：${order.dropoff_address}\n` : ''}\n請直接在此聊天室輸入訊息，系統將自動以司機身分轉發給乘客！`,
+            },
+          ],
+        });
+      } catch (pushErr: any) {
+        console.warn('[Open Passenger Chat] 推播司機 1:1 OA 引導訊息失敗:', pushErr.message);
+      }
+    }
+
+    const oaUrl = env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw';
+    res.json({
+      success: true,
+      orderId: order.id,
+      oaUrl,
+    });
+  } catch (err: any) {
+    console.error('[Open Passenger Chat Error]', err);
+    res.status(500).json({ error: err.message });
   }
 });
 
@@ -743,6 +821,9 @@ app.post('/api/driver/trip-action', async (req, res) => {
       if (customerId) {
         endCustomerChatSession(customerId);
       }
+      if (targetDriverId) {
+        clearDriverChatSession(targetDriverId);
+      }
       if (canPushToCustomer) {
         try {
           await lineClient.pushMessage({
@@ -782,6 +863,10 @@ app.post('/api/driver/trip-action', async (req, res) => {
       const completedOrder = await completeOrderWithFare(orderId, finalFare);
       if (order.customer_id) {
         endCustomerChatSession(order.customer_id);
+      }
+      const targetDriverIdForClear = driverId || order.driver_id;
+      if (targetDriverIdForClear) {
+        clearDriverChatSession(targetDriverIdForClear);
       }
       const shortTripEval = await evaluateShortTripOnCompletion({
         order: completedOrder || order,

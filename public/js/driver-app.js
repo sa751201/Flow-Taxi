@@ -784,13 +784,24 @@
 
       const marker = L.marker([lat, lng], { icon: orderIcon, zIndexOffset: 500 }).addTo(radarMap);
       marker.bindPopup(`
-        <div class="text-xs space-y-1.5 p-1 min-w-[180px]">
-          <p class="font-black text-[#F3F4F6] text-sm leading-snug">${escapeHtml(ord.pickup_address || '上車點')}</p>
-          ${ord.dropoff_address ? `<p class="text-[11px] text-[#A1A1AA] leading-snug">➔ ${escapeHtml(ord.dropoff_address)}</p>` : '<p class="text-[11px] text-[#71717A]">➔ 下車未填（上車後告知）</p>'}
-          <p class="text-[11px] font-bold text-[#C7FF2E]">${distText}${fareLabel ? ` · ${fareLabel}` : ''}</p>
-          <a href="/driver/bid?orderId=${encodeURIComponent(ord.id)}&source=web" class="inline-block mt-1 px-3 py-2 bg-[#C7FF2E] text-[#0F0F0F] rounded-xl font-black text-center w-full shadow-md">⚡ 立即前往搶單</a>
+        <div class="w-[248px] max-w-full box-border space-y-3">
+          <div class="space-y-2 pr-4">
+            <div class="flex items-start gap-2.5">
+              <span class="w-7 h-7 rounded-full border-2 border-[#C7FF2E]/75 bg-[#C7FF2E]/10 text-[#C7FF2E] text-sm font-black inline-flex items-center justify-center shrink-0 mt-0.5">上</span>
+              <p class="font-black text-white text-base leading-snug break-words min-w-0 flex-1">${escapeHtml(ord.pickup_address || '上車點')}</p>
+            </div>
+            <div class="flex items-start gap-2.5">
+              <span class="w-7 h-7 rounded-full border-2 border-neutral-500/75 bg-neutral-800/80 text-neutral-300 text-sm font-black inline-flex items-center justify-center shrink-0 mt-0.5">下</span>
+              ${ord.dropoff_address
+                ? `<p class="text-sm font-bold text-neutral-200 leading-snug break-words min-w-0 flex-1">${escapeHtml(ord.dropoff_address)}</p>`
+                : '<p class="text-sm font-bold text-neutral-400 leading-snug min-w-0 flex-1">未填（上車後告知）</p>'}
+            </div>
+          </div>
+          <p class="text-sm font-extrabold text-[#C7FF2E] pt-1 border-t border-[#2A2A34]">${distText}${fareLabel ? ` · ${fareLabel}` : ''}</p>
+          <a href="/driver/bid?orderId=${encodeURIComponent(ord.id)}&source=web"
+             class="map-order-popup-btn py-3 px-4 bg-[#16a34a] hover:bg-[#15803d] active:scale-95 text-white rounded-2xl text-base font-black text-center shadow-lg transition tracking-wide">立刻搶單</a>
         </div>
-      `, { offset: [0, -54] });
+      `, { offset: [0, -54], minWidth: 260, maxWidth: 290 });
 
       radarOrderMarkers.push(marker);
     });
@@ -1800,6 +1811,40 @@
     }
   }
 
+  // 以司機身分開啟官方帳號與指定訂單乘客溝通
+  async function openPassengerChatForOrder(order) {
+    if (!order || !order.id) return;
+    triggerHaptic('light');
+    const driverId = currentDriver.userId || currentDriver.plateNumber || localStorage.getItem('flow_taxi_driver_id') || '';
+    let targetOaUrl = config.oaUrl || 'https://lin.ee/AOp42u7';
+
+    try {
+      const res = await fetch('/api/driver/open-passenger-chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId: order.id, driverId }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.oaUrl) targetOaUrl = data.oaUrl;
+      }
+    } catch (e) {
+      console.warn('[Open Passenger Chat] 綁定對話失敗，改直接開啟官方帳號:', e);
+    }
+
+    try {
+      if (typeof liff !== 'undefined' && liff.isInClient && liff.isInClient()) {
+        liff.openWindow({ url: targetOaUrl, external: true });
+        return;
+      }
+    } catch (_) {}
+
+    const opened = window.open(targetOaUrl, '_blank', 'noopener');
+    if (!opened) {
+      window.location.href = targetOaUrl;
+    }
+  }
+
   function renderActiveTripCard(order) {
     const card = document.getElementById('active-trip-card');
     if (!card || !order) return;
@@ -1807,7 +1852,7 @@
     card.classList.remove('hidden');
 
     const stageBadge = document.getElementById('active-card-stage-badge');
-    const orderIdEl = document.getElementById('active-card-order-id');
+    const chatBtn = document.getElementById('btn-active-card-chat');
     const pickupEl = document.getElementById('active-card-pickup');
     const dropoffEl = document.getElementById('active-card-dropoff');
     const passengerEl = document.getElementById('active-card-passenger');
@@ -1818,7 +1863,9 @@
     const navBtn = document.getElementById('btn-active-card-nav');
     const noShowCardBtn = document.getElementById('btn-active-card-no-show');
 
-    if (orderIdEl) orderIdEl.textContent = `#${order.id ? order.id.slice(-4) : '----'}`;
+    if (chatBtn) {
+      chatBtn.onclick = () => openPassengerChatForOrder(order);
+    }
     if (pickupEl) pickupEl.textContent = order.pickup_address || '未提供上車地址';
 
     if (dropoffEl) {
@@ -1855,13 +1902,13 @@
       if (stageBadge) stageBadge.textContent = '🔔 任務已接單・前往上車點';
       if (actionIcon) actionIcon.textContent = '📍';
       if (actionText) actionText.textContent = '我已抵達上車點';
-      if (actionBtn) actionBtn.className = 'w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black shadow-md transition flex items-center justify-center gap-1.5 active:scale-95';
+      if (actionBtn) actionBtn.className = 'w-full py-3.5 px-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-base font-black shadow-md transition flex items-center justify-center gap-1.5 active:scale-95 tracking-wide';
       if (noShowCardBtn) noShowCardBtn.classList.add('hidden');
     } else if (stage === 'arrived') {
       if (stageBadge) stageBadge.textContent = '🚕 司機已到點・等待乘客上車';
       if (actionIcon) actionIcon.textContent = '👥';
       if (actionText) actionText.textContent = '乘客已上車';
-      if (actionBtn) actionBtn.className = 'w-full py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black shadow-md transition flex items-center justify-center gap-1.5 active:scale-95';
+      if (actionBtn) actionBtn.className = 'w-full py-3.5 px-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-base font-black shadow-md transition flex items-center justify-center gap-1.5 active:scale-95 tracking-wide';
       if (noShowCardBtn) {
         noShowCardBtn.classList.remove('hidden');
         noShowCardBtn.onclick = () => performNoShowAction();
@@ -1869,8 +1916,8 @@
     } else if (stage === 'picked_up') {
       if (stageBadge) stageBadge.textContent = '🏁 行程進行中・前往目的地';
       if (actionIcon) actionIcon.textContent = '✅';
-      if (actionText) actionText.textContent = '到達目的地（完成結單）';
-      if (actionBtn) actionBtn.className = 'w-full py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black shadow-md transition flex items-center justify-center gap-1.5 active:scale-95';
+      if (actionText) actionText.textContent = '到達目的地（結單）';
+      if (actionBtn) actionBtn.className = 'w-full py-3.5 px-3 rounded-2xl bg-[#C7FF2E] hover:bg-[#B8F020] text-[#0F0F0F] text-base font-black shadow-md transition flex items-center justify-center gap-1.5 active:scale-95 tracking-wide';
       if (noShowCardBtn) noShowCardBtn.classList.add('hidden');
     }
 
@@ -2264,6 +2311,391 @@
     }
   }
 
+  // -------------------------------------------------------------
+  // 10. 接單紀錄載入（分頁：進行中 [即時+預約] / 已完結，時間由近到遠，可點擊展開看動作）
+  // -------------------------------------------------------------
+  let historyOrdersCache = [];
+  let historyActiveTab = 'active'; // 'active' | 'completed'
+  const expandedHistoryOrderIds = new Set();
+
+  function parseOrderTimeMs(o) {
+    if (!o) return 0;
+    if (o.scheduled_time) {
+      const t = new Date(o.scheduled_time).getTime();
+      if (!isNaN(t)) return t;
+    }
+    if (o.scheduled_time_text) {
+      const m = String(o.scheduled_time_text).match(/(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})\s+(\d{1,2}):(\d{2})/);
+      if (m) {
+        const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
+        if (!isNaN(dt.getTime())) return dt.getTime();
+      }
+    }
+    if (o.note) {
+      const m = String(o.note).match(/預約時間:\s*(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})\s+(\d{1,2}):(\d{2})/);
+      if (m) {
+        const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
+        if (!isNaN(dt.getTime())) return dt.getTime();
+      }
+    }
+    const created = o.created_at ? new Date(o.created_at).getTime() : 0;
+    return isNaN(created) ? 0 : created;
+  }
+
+  function isOrderReservationItem(o) {
+    if (!o) return false;
+    if (o.is_reservation === true) return true;
+    if (o.scheduled_time) return true;
+    if (o.scheduled_time_text) return true;
+    if (o.note && /預約時間:|機場預約|預約單/.test(o.note)) return true;
+    return false;
+  }
+
+  function getOrderEffectiveStage(o) {
+    if (!o) return 'accepted';
+    const localStage = localStorage.getItem(`active_trip_stage_${o.id}`);
+    if (localStage && o.status === 'accepted') return localStage;
+    if (o.status === 'accepted' && (o.is_arrived || (o.note && o.note.includes('[DRIVER_ARRIVED]')))) {
+      return 'arrived';
+    }
+    return o.status || 'done';
+  }
+
+  function getHistoryStatusBadge(stage) {
+    switch (stage) {
+      case 'accepted':
+        return { text: '已接單', cls: 'bg-[#C7FF2E] text-[#0F0F0F]' };
+      case 'arrived':
+        return { text: '已到點', cls: 'bg-amber-400 text-[#0F0F0F]' };
+      case 'picked_up':
+        return { text: '載客中', cls: 'bg-emerald-500 text-white' };
+      case 'done':
+        return { text: '已完成', cls: 'bg-[#26262F] text-[#C7FF2E] border border-[#C7FF2E]/35' };
+      case 'cancelled':
+        return { text: '已取消', cls: 'bg-rose-500/20 text-rose-300 border border-rose-500/40' };
+      case 'no_driver':
+        return { text: '無司機', cls: 'bg-neutral-700 text-neutral-300' };
+      default:
+        return { text: stage || '已完成', cls: 'bg-[#26262F] text-neutral-200' };
+    }
+  }
+
+  function formatShortDateTime(ms) {
+    if (!ms) return '';
+    const d = new Date(ms);
+    if (isNaN(d.getTime())) return '';
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mi = String(d.getMinutes()).padStart(2, '0');
+    return `${mm}/${dd} ${hh}:${mi}`;
+  }
+
+  function updateHistoryTabButtons(activeCount, completedCount) {
+    const tabActive = document.getElementById('history-tab-active');
+    const tabCompleted = document.getElementById('history-tab-completed');
+    const activeCountEl = document.getElementById('history-active-count');
+    const completedCountEl = document.getElementById('history-completed-count');
+
+    if (activeCountEl) activeCountEl.textContent = String(activeCount);
+    if (completedCountEl) completedCountEl.textContent = String(completedCount);
+
+    if (tabActive && tabCompleted) {
+      if (historyActiveTab === 'active') {
+        tabActive.className = 'py-2.5 px-3 rounded-xl bg-[#C7FF2E] text-[#0F0F0F] text-base font-black transition flex items-center justify-center gap-2 cursor-pointer';
+        if (activeCountEl) activeCountEl.className = 'px-2 py-0.5 rounded-full bg-[#0F0F0F]/15 text-[#0F0F0F] text-xs font-black';
+        tabCompleted.className = 'py-2.5 px-3 rounded-xl bg-transparent text-neutral-300 hover:text-white text-base font-bold transition flex items-center justify-center gap-2 cursor-pointer';
+        if (completedCountEl) completedCountEl.className = 'px-2 py-0.5 rounded-full bg-[#24242C] text-neutral-300 text-xs font-black';
+      } else {
+        tabCompleted.className = 'py-2.5 px-3 rounded-xl bg-[#C7FF2E] text-[#0F0F0F] text-base font-black transition flex items-center justify-center gap-2 cursor-pointer';
+        if (completedCountEl) completedCountEl.className = 'px-2 py-0.5 rounded-full bg-[#0F0F0F]/15 text-[#0F0F0F] text-xs font-black';
+        tabActive.className = 'py-2.5 px-3 rounded-xl bg-transparent text-neutral-300 hover:text-white text-base font-bold transition flex items-center justify-center gap-2 cursor-pointer';
+        if (activeCountEl) activeCountEl.className = 'px-2 py-0.5 rounded-full bg-[#24242C] text-neutral-300 text-xs font-black';
+      }
+    }
+  }
+
+  async function runHistoryOrderTripAction(orderId, action) {
+    const targetOrder = historyOrdersCache.find((o) => o.id === orderId);
+    if (!targetOrder) return;
+
+    if (action === 'completed' && (!targetOrder.fare || Number(targetOrder.fare) <= 0 || isDropoffMissing(targetOrder.dropoff_address))) {
+      window.location.href = `/driver/adjust-fare?orderId=${encodeURIComponent(targetOrder.id)}`;
+      return;
+    }
+
+    if (action === 'no_show') {
+      if (!confirm('確定回報「客人未出現」並取消本趟訂單嗎？\n取消後系統將自動為您補償 +1 點【補單點數】！')) {
+        return;
+      }
+    }
+
+    const driverId = currentDriver.userId || currentDriver.plateNumber || localStorage.getItem('flow_taxi_driver_id') || 'driver_guest';
+    try {
+      const res = await fetch('/api/driver/trip-action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId: targetOrder.id, driverId, action }),
+      });
+      const result = await res.json();
+      if (!res.ok) {
+        alert(`動作失敗: ${result.error || '伺服器錯誤'}`);
+        return;
+      }
+      alert(result.message || '操作成功！');
+      triggerHaptic('success');
+
+      if (action === 'arrived') {
+        localStorage.setItem(`active_trip_stage_${targetOrder.id}`, 'arrived');
+      } else if (action === 'picked_up') {
+        localStorage.removeItem(`active_trip_stage_${targetOrder.id}`);
+        if (isDropoffMissing(targetOrder.dropoff_address)) {
+          activeTrip = { ...targetOrder, status: 'picked_up' };
+          tripStage = 'picked_up';
+          openDropoffInputModal((newDropoff) => {
+            targetOrder.dropoff_address = newDropoff;
+            if (activeTrip && activeTrip.id === targetOrder.id) {
+              activeTrip.dropoff_address = newDropoff;
+              renderActiveTripCard(activeTrip);
+              renderActiveTripUi(activeTrip);
+            }
+            renderHistoryOrdersView();
+          });
+        }
+      } else if (action === 'completed' || action === 'no_show') {
+        localStorage.removeItem(`active_trip_stage_${targetOrder.id}`);
+        expandedHistoryOrderIds.delete(targetOrder.id);
+      }
+
+      await Promise.all([loadHistoryOrders(), fetchActiveTrip(), fetchNearbyOrders()]);
+    } catch (e) {
+      alert(`網路異常: ${e.message}`);
+    }
+  }
+
+  function openNavFromHistoryOrder(orderId) {
+    const targetOrder = historyOrdersCache.find((o) => o.id === orderId);
+    if (!targetOrder) return;
+    const stage = getOrderEffectiveStage(targetOrder);
+    activeTrip = { ...targetOrder, status: stage };
+    tripStage = stage;
+    handleFullScreenNav();
+  }
+
+  function renderHistoryOrdersView() {
+    const listEl = document.getElementById('history-orders-list');
+    const drawerListEl = document.getElementById('drawer-history-orders-list');
+    if (!listEl && !drawerListEl) return;
+
+    const nowMs = Date.now();
+    const activeOrders = historyOrdersCache
+      .filter((o) => ['accepted', 'arrived', 'picked_up'].includes(getOrderEffectiveStage(o)))
+      .sort((a, b) => {
+        const aIsRes = isOrderReservationItem(a);
+        const bIsRes = isOrderReservationItem(b);
+        // 進行中依時間由近到遠：即時單為當下最急迫（排最前），預約單依出發時間由近到遠
+        const aKey = aIsRes ? parseOrderTimeMs(a) : Math.min(parseOrderTimeMs(a) || nowMs, nowMs);
+        const bKey = bIsRes ? parseOrderTimeMs(b) : Math.min(parseOrderTimeMs(b) || nowMs, nowMs);
+        return Math.abs(aKey - nowMs) - Math.abs(bKey - nowMs);
+      });
+
+    const completedOrders = historyOrdersCache
+      .filter((o) => !['accepted', 'arrived', 'picked_up'].includes(getOrderEffectiveStage(o)))
+      .sort((a, b) => {
+        const ta = new Date(a.completed_at || a.cancelled_at || a.created_at || 0).getTime();
+        const tb = new Date(b.completed_at || b.cancelled_at || b.created_at || 0).getTime();
+        return tb - ta; // 由近到遠（最新完成的在最上面）
+      });
+
+    updateHistoryTabButtons(activeOrders.length, completedOrders.length);
+
+    const visibleOrders = historyActiveTab === 'active' ? activeOrders : completedOrders;
+
+    if (visibleOrders.length === 0) {
+      const emptyMsg = historyActiveTab === 'active'
+        ? '目前沒有進行中的即時單或預約單'
+        : '尚無已完結的接單紀錄';
+      const emptyHtml = `<p class="text-neutral-400 text-center py-10 text-base font-bold">${emptyMsg}</p>`;
+      if (listEl) listEl.innerHTML = emptyHtml;
+      if (drawerListEl) drawerListEl.innerHTML = emptyHtml;
+      return;
+    }
+
+    const htmlContent = visibleOrders.map((o) => {
+      const stage = getOrderEffectiveStage(o);
+      const isActiveItem = ['accepted', 'arrived', 'picked_up'].includes(stage);
+      const isRes = isOrderReservationItem(o);
+      const isAirport = o.service_type === 'airport' || Boolean(o.note && o.note.includes('機場'));
+      const badge = getHistoryStatusBadge(stage);
+      const timeMs = parseOrderTimeMs(o);
+      const timeLabel = isRes
+        ? (o.scheduled_time_text ? String(o.scheduled_time_text).replace(/^\d{4}\//, '') : formatShortDateTime(timeMs))
+        : formatShortDateTime(o.created_at ? new Date(o.created_at).getTime() : timeMs);
+      const typeLabel = isAirport ? '✈️ 機場預約' : (isRes ? '📅 預約單' : '⚡ 即時單');
+      const typeCls = isAirport
+        ? 'bg-sky-500/15 text-sky-300 border-sky-400/35'
+        : (isRes ? 'bg-amber-500/15 text-amber-300 border-amber-400/35' : 'bg-[#C7FF2E]/12 text-[#C7FF2E] border-[#C7FF2E]/35');
+      const fareStr = o.fare && Number(o.fare) > 0 ? `$${o.fare} 元` : '跳錶計費';
+      const cleanNote = cleanOrderNoteForDisplay(o.note);
+      const isExpanded = expandedHistoryOrderIds.has(o.id);
+
+      let mainActionBtnHtml = '';
+      if (stage === 'accepted') {
+        mainActionBtnHtml = `
+          <button type="button" data-hist-action="arrived" data-order-id="${escapeHtml(o.id)}"
+            class="w-full py-3 px-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white text-base font-black transition flex items-center justify-center gap-1.5 cursor-pointer">
+            <span>📍</span><span>我已抵達上車點</span>
+          </button>`;
+      } else if (stage === 'arrived') {
+        mainActionBtnHtml = `
+          <button type="button" data-hist-action="picked_up" data-order-id="${escapeHtml(o.id)}"
+            class="w-full py-3 px-3 rounded-2xl bg-amber-400 hover:bg-amber-300 active:scale-95 text-[#0F0F0F] text-base font-black transition flex items-center justify-center gap-1.5 cursor-pointer">
+            <span>👥</span><span>乘客已上車</span>
+          </button>`;
+      } else if (stage === 'picked_up') {
+        mainActionBtnHtml = `
+          <button type="button" data-hist-action="completed" data-order-id="${escapeHtml(o.id)}"
+            class="w-full py-3 px-3 rounded-2xl bg-[#C7FF2E] hover:bg-[#B8F020] active:scale-95 text-[#0F0F0F] text-base font-black transition flex items-center justify-center gap-1.5 cursor-pointer">
+            <span>✅</span><span>到達目的地（結單）</span>
+          </button>`;
+      }
+
+      return `
+        <div class="rounded-2xl bg-[#141418] border ${isExpanded ? 'border-[#C7FF2E]/55' : 'border-[#26262D]'} shadow-md overflow-hidden transition">
+          <div role="button" tabindex="0" data-hist-toggle="${escapeHtml(o.id)}" class="p-4 space-y-2.5 cursor-pointer select-none active:bg-[#1A1A22] transition">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0 flex-wrap">
+                <span class="px-2.5 py-0.5 rounded-full border text-xs font-black ${typeCls}">${typeLabel}</span>
+                <span class="text-sm font-black text-white">${escapeHtml(timeLabel || '')}</span>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <span class="${badge.cls} font-black px-2.5 py-0.5 rounded-full text-xs">${badge.text}</span>
+                <svg class="w-4 h-4 text-neutral-400 transition-transform duration-200 ${isExpanded ? 'rotate-180 text-[#C7FF2E]' : ''}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+                </svg>
+              </div>
+            </div>
+
+            <div class="space-y-2">
+              <div class="flex items-start gap-2.5">
+                <span class="w-6 h-6 rounded-full border-2 border-[#C7FF2E]/70 bg-[#C7FF2E]/10 text-[#C7FF2E] text-xs font-black inline-flex items-center justify-center shrink-0 mt-0.5">上</span>
+                <p class="text-base font-black text-white leading-snug ${isExpanded ? 'break-words' : 'truncate'} flex-1 min-w-0">${escapeHtml(o.pickup_address || '未提供上車地點')}</p>
+              </div>
+              <div class="flex items-start gap-2.5">
+                <span class="w-6 h-6 rounded-full border-2 border-neutral-500/70 bg-neutral-800/80 text-neutral-300 text-xs font-black inline-flex items-center justify-center shrink-0 mt-0.5">下</span>
+                <p class="text-sm font-bold text-neutral-300 leading-snug ${isExpanded ? 'break-words' : 'truncate'} flex-1 min-w-0">${escapeHtml(o.dropoff_address || '未填（上車後告知）')}</p>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between pt-2 border-t border-[#22222A]">
+              <span class="text-xs font-bold text-neutral-400">${isActiveItem ? '點擊展開操作動作' : '點擊查看明細'}</span>
+              <span class="text-base font-black text-[#C7FF2E]">${fareStr}</span>
+            </div>
+          </div>
+
+          ${isExpanded ? `
+            <div class="px-4 pb-4 pt-3 bg-[#101014] border-t border-[#24242D] space-y-3">
+              ${cleanNote ? `
+                <div class="rounded-xl bg-[#231e13] border border-amber-500/35 px-3 py-2 text-amber-300 text-sm font-bold">
+                  備註：${escapeHtml(cleanNote)}
+                </div>
+              ` : ''}
+
+              ${isActiveItem ? `
+                <div class="space-y-2.5">
+                  ${mainActionBtnHtml}
+                  <div class="grid grid-cols-2 gap-2.5">
+                    <button type="button" data-hist-nav="${escapeHtml(o.id)}"
+                      class="w-full py-3 px-3 rounded-2xl bg-[#222228] hover:bg-[#2C2C36] active:scale-95 text-white text-sm font-black border border-[#363642] transition flex items-center justify-center gap-1.5 cursor-pointer">
+                      <span>🗺️</span><span>全螢幕導航</span>
+                    </button>
+                    <button type="button" data-hist-chat="${escapeHtml(o.id)}"
+                      class="w-full py-3 px-3 rounded-2xl bg-[#222228] hover:bg-[#2C2C36] active:scale-95 text-[#C7FF2E] text-sm font-black border border-[#C7FF2E]/40 transition flex items-center justify-center gap-1.5 cursor-pointer">
+                      <span>💬</span><span>與乘客對話</span>
+                    </button>
+                  </div>
+                  ${stage === 'arrived' ? `
+                    <button type="button" data-hist-action="no_show" data-order-id="${escapeHtml(o.id)}"
+                      class="w-full py-2.5 px-3 rounded-2xl bg-rose-950/60 hover:bg-rose-900/80 text-rose-200 border border-rose-500/40 text-sm font-black transition flex items-center justify-center gap-1.5 cursor-pointer">
+                      <span>🚫</span><span>客人未出現（取消並補 1 點）</span>
+                    </button>
+                  ` : ''}
+                </div>
+              ` : `
+                <div class="text-xs text-neutral-400 space-y-1">
+                  <p>建立時間：${o.created_at ? new Date(o.created_at).toLocaleString('zh-TW', { hour12: false }) : '--'}</p>
+                  ${o.completed_at ? `<p>結單時間：${new Date(o.completed_at).toLocaleString('zh-TW', { hour12: false })}</p>` : ''}
+                  <p>乘客人數：${o.passenger_count || 1} 人</p>
+                </div>
+              `}
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }).join('');
+
+    if (listEl) listEl.innerHTML = htmlContent;
+    if (drawerListEl) drawerListEl.innerHTML = htmlContent;
+
+    const bindContainerEvents = (root) => {
+      if (!root) return;
+      root.querySelectorAll('[data-hist-toggle]').forEach((el) => {
+        el.addEventListener('click', () => {
+          const id = el.getAttribute('data-hist-toggle');
+          if (!id) return;
+          if (expandedHistoryOrderIds.has(id)) {
+            expandedHistoryOrderIds.delete(id);
+          } else {
+            expandedHistoryOrderIds.add(id);
+          }
+          renderHistoryOrdersView();
+        });
+      });
+      root.querySelectorAll('[data-hist-action]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const act = btn.getAttribute('data-hist-action');
+          const id = btn.getAttribute('data-order-id');
+          if (act && id) runHistoryOrderTripAction(id, act);
+        });
+      });
+      root.querySelectorAll('[data-hist-nav]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const id = btn.getAttribute('data-hist-nav');
+          if (id) openNavFromHistoryOrder(id);
+        });
+      });
+      root.querySelectorAll('[data-hist-chat]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const id = btn.getAttribute('data-hist-chat');
+          const target = historyOrdersCache.find((o) => o.id === id);
+          if (target) openPassengerChatForOrder(target);
+        });
+      });
+    };
+
+    bindContainerEvents(listEl);
+    bindContainerEvents(drawerListEl);
+  }
+
+  // 綁定「進行中 / 已完結」Tab 切換
+  const histTabActiveBtn = document.getElementById('history-tab-active');
+  const histTabCompletedBtn = document.getElementById('history-tab-completed');
+  if (histTabActiveBtn) {
+    histTabActiveBtn.addEventListener('click', () => {
+      historyActiveTab = 'active';
+      renderHistoryOrdersView();
+    });
+  }
+  if (histTabCompletedBtn) {
+    histTabCompletedBtn.addEventListener('click', () => {
+      historyActiveTab = 'completed';
+      renderHistoryOrdersView();
+    });
+  }
+
   async function loadHistoryOrders() {
     const listEl = document.getElementById('history-orders-list');
     const drawerListEl = document.getElementById('drawer-history-orders-list');
@@ -2279,24 +2711,28 @@
     if (!listEl && !drawerListEl) return;
     const driverIdentifier = currentDriver.userId || currentDriver.plateNumber || localStorage.getItem('flow_taxi_driver_id');
     if (!driverIdentifier || driverIdentifier === 'driver_guest') {
-      const emptyHtml = '<p class="text-neutral-400 text-center py-6">請先登入以查看歷史訂單</p>';
+      const emptyHtml = '<p class="text-neutral-400 text-center py-6 text-base font-bold">請先登入以查看接單紀錄</p>';
       if (listEl) listEl.innerHTML = emptyHtml;
       if (drawerListEl) drawerListEl.innerHTML = emptyHtml;
       return;
     }
-    const loadingHtml = '<p class="text-neutral-400 text-center py-6">載入歷史訂單中...</p>';
-    if (listEl) listEl.innerHTML = loadingHtml;
-    if (drawerListEl) drawerListEl.innerHTML = loadingHtml;
+
+    if (historyOrdersCache.length === 0) {
+      const loadingHtml = '<p class="text-neutral-400 text-center py-6">載入接單紀錄中...</p>';
+      if (listEl) listEl.innerHTML = loadingHtml;
+      if (drawerListEl) drawerListEl.innerHTML = loadingHtml;
+    }
 
     try {
       const res = await fetch(`/api/driver/${encodeURIComponent(driverIdentifier)}/history-orders`);
       if (!res.ok) throw new Error('查詢失敗');
       const data = await res.json();
       const orders = data.orders || [];
+      historyOrdersCache = orders;
 
       // 更新 Dashboard 與歷史清單數量徽章
       if (dashOrdersEl) dashOrdersEl.textContent = `${orders.length} 單`;
-      if (badgeOrdersEl) badgeOrdersEl.textContent = `${orders.length} 筆`;
+      if (badgeOrdersEl) badgeOrdersEl.textContent = String(orders.length);
       if (drawerBadgeOrdersEl) drawerBadgeOrdersEl.textContent = `${orders.length} 筆`;
 
       if (orders.length > 0) {
@@ -2310,33 +2746,9 @@
         if (profProgText) profProgText.textContent = `今日目標進度 · ${pct}%`;
       }
 
-      if (orders.length === 0) {
-        const noOrdersHtml = '<p class="text-neutral-400 text-center py-8">尚無過往完成行程記錄</p>';
-        if (listEl) listEl.innerHTML = noOrdersHtml;
-        if (drawerListEl) drawerListEl.innerHTML = noOrdersHtml;
-        return;
-      }
-
-      const htmlContent = orders.map((o) => {
-        const dateStr = o.created_at ? new Date(o.created_at).toLocaleDateString() : '';
-        const fareStr = o.fare ? `$${o.fare} 元` : '跳錶計費';
-        return `
-          <div class="p-3.5 bg-[#141418] rounded-2xl border border-[#26262D] space-y-1.5 shadow-sm">
-            <div class="flex items-center justify-between text-[11px] font-bold">
-              <span class="text-white">${dateStr} #${o.id.slice(-4)}</span>
-              <span class="text-[#0F0F0F] bg-[#C7FF2E] font-black px-2 py-0.5 rounded-full text-[10px]">${o.status || '已完成'}</span>
-            </div>
-            <p class="text-xs font-bold text-white truncate">起：${escapeHtml(o.pickup_address)}</p>
-            <p class="text-[11px] text-neutral-400 truncate">迄：${escapeHtml(o.dropoff_address)}</p>
-            <p class="text-xs font-black text-[#C7FF2E] pt-1.5 border-t border-[#222228]">${fareStr}</p>
-          </div>
-        `;
-      }).join('');
-
-      if (listEl) listEl.innerHTML = htmlContent;
-      if (drawerListEl) drawerListEl.innerHTML = htmlContent;
+      renderHistoryOrdersView();
     } catch (e) {
-      const errHtml = '<p class="text-rose-400 text-center py-6">無法取得歷史紀錄</p>';
+      const errHtml = '<p class="text-rose-400 text-center py-6">無法取得接單紀錄</p>';
       if (listEl) listEl.innerHTML = errHtml;
       if (drawerListEl) drawerListEl.innerHTML = errHtml;
     }

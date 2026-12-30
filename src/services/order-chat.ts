@@ -6,6 +6,31 @@ import { getLineClient } from './line-client.js';
 // customerId -> orderId 映射（乘客與指定司機的通話階段）
 const customerChatSessions = new Map<string, string>();
 
+// driverId -> orderId 映射（司機從網頁點「與乘客對話」時鎖定的目標訂單，避免同時有多張即時/預約單傳錯對象）
+const driverChatSessions = new Map<string, string>();
+
+/**
+ * 啟動司機對特定訂單乘客的對話鎖定
+ */
+export function setDriverChatSession(driverId: string, orderId: string): void {
+  if (!driverId || !orderId) return;
+  driverChatSessions.set(driverId, orderId);
+}
+
+/**
+ * 取得司機目前鎖定對話的訂單 ID
+ */
+export function getDriverChatOrderId(driverId: string): string | undefined {
+  return driverChatSessions.get(driverId);
+}
+
+/**
+ * 解除司機的特定對話鎖定
+ */
+export function clearDriverChatSession(driverId: string): boolean {
+  return driverChatSessions.delete(driverId);
+}
+
 /**
  * 啟動乘客與司機的雙向溝通階段
  */
