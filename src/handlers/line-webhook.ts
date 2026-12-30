@@ -152,6 +152,10 @@ export async function handleLineEvents(events: WebhookEvent[]) {
         }
 
         if (data === 'action=service_select&service=city_ride') {
+          if (await isManualTakeoverActive()) {
+            console.log('🛑 [Manual Takeover] 人工接管中，略過市區叫車引導回覆');
+            continue;
+          }
           await lineClient.replyMessage({
             replyToken,
             messages: [createCityRidePromptMessage()],
@@ -160,6 +164,10 @@ export async function handleLineEvents(events: WebhookEvent[]) {
         }
 
         if (data === 'action=service_select&service=airport_ride') {
+          if (await isManualTakeoverActive()) {
+            console.log('🛑 [Manual Takeover] 人工接管中，略過機場接送引導回覆');
+            continue;
+          }
           await lineClient.replyMessage({
             replyToken,
             messages: [createAirportRidePromptMessage()],
@@ -455,6 +463,11 @@ export async function handleLineEvents(events: WebhookEvent[]) {
           syncUserRichMenuByRole(followerUserId).catch((rmErr) => {
             console.warn('[LINE Follow] 自動同步 Rich Menu 失敗:', rmErr.message);
           });
+        }
+
+        if (await isManualTakeoverActive()) {
+          console.log('🛑 [Manual Takeover] 人工接管中（自動回覆關閉），略過加好友自動歡迎詞');
+          continue;
         }
 
         await lineClient.replyMessage({

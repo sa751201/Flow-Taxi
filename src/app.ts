@@ -47,6 +47,7 @@ import {
 import { linkDriverRichMenu } from './services/rich-menu.js';
 import { isFutureReservation, formatScheduledTime, extractScheduledTimeText } from './services/reservation.js';
 import { endCustomerChatSession } from './services/order-chat.js';
+import { getDispatchMode } from './services/admin-control.js';
 import {
   startReservationReminderWorker,
   registerReservationLifecycleHooks,
@@ -424,7 +425,8 @@ app.get([
 });
 
 // 提供前端 LIFF 設定與環境診斷
-app.get('/api/config', (req, res) => {
+app.get('/api/config', async (req, res) => {
+  const dispatchMode = await getDispatchMode();
   res.json({
     liffId: env.LIFF_ID || '',
     driverGroupId: env.DRIVER_GROUP_ID || '',
@@ -434,6 +436,7 @@ app.get('/api/config', (req, res) => {
     version: '2026-10-pwa-v1',
     windowSeconds: (dispatchEngine as any).windowDurationSeconds,
     timerType: ((dispatchEngine as any).timer?.constructor?.name) || 'Unknown',
+    dispatchMode,
   });
 });
 

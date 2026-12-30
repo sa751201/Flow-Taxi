@@ -37,6 +37,8 @@ const envSchema = z.object({
   APP_BASE_URL: z.string().optional().default(''),
   RAILWAY_PUBLIC_DOMAIN: z.string().optional().default(''),
   ENABLE_MOCK_ORDERS: z.string().optional().default('false'),
+  // 預設派單／自動回覆模式：auto = 開啟機器人自動回覆與派單，manual = 關閉自動回覆（人工接管）
+  DEFAULT_DISPATCH_MODE: z.enum(['auto', 'manual']).optional().default('auto'),
 });
 
 export type Env = z.infer<typeof envSchema>;
