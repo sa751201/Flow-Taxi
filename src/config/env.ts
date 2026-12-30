@@ -10,6 +10,7 @@ const envSchema = z.object({
   LIFF_ID: z.string().optional().default(''),
   DRIVER_GROUP_ID: z.string().optional().default('C5179346ac8b2f3312cabe051ca818355'),
   ADMIN_GROUP_ID: z.string().optional().default(''),
+  ADMIN_USER_IDS: z.string().optional().default(''), // 逗號分隔的管理員 LINE User ID（選填，可在司機群組執行管理員指令）
   DAILY_REPORT_TIME: z.string().optional().default('23:00'), // 格式 HH:mm，預設每晚 23:00
   DRIVER_RICH_MENU_ID: z.string().optional().default('richmenu-ba11011f94290fc2d2b2d28aa0a93916'), // 司機專屬圖文選單 ID
   PASSENGER_RICH_MENU_ID: z.string().optional().default(''), // 乘客預設圖文選單 ID

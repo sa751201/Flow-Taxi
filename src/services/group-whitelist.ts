@@ -106,6 +106,53 @@ export function isAdminGroup(groupId: string): boolean {
 }
 
 /**
+ * 檢查是否已設定專屬的幹部／管理員群組
+ */
+export function hasDedicatedAdminGroup(): boolean {
+  if (env.ADMIN_GROUP_ID && env.ADMIN_GROUP_ID.trim()) {
+    return true;
+  }
+  const groups = getAllowedGroups();
+  return groups.some(
+    (g) => g.status === 'active' && (g.name.includes('幹部') || g.name.includes('管理') || g.note?.includes('admin'))
+  );
+}
+
+/**
+ * 檢查指定 LINE User ID 是否列於 ADMIN_USER_IDS 管理員名單
+ */
+export function isAdminUser(userId?: string): boolean {
+  if (!userId || !env.ADMIN_USER_IDS) return false;
+  const ids = env.ADMIN_USER_IDS
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return ids.includes(userId);
+}
+
+/**
+ * 檢查在該群組中是否允許執行管理員查詢／控制指令：
+ * 1. 專屬幹部群組（isAdminGroup）：群內皆可執行
+ * 2. 若有設定 ADMIN_USER_IDS：僅名單內管理員可在任一授權群組執行
+ * 3. 若尚未設定獨立 ADMIN_GROUP_ID 與 ADMIN_USER_IDS（例如測試群階段）：允許於預設群組（getAdminGroupId()）執行
+ */
+export function canRunAdminCommandInGroup(groupId: string, userId?: string): boolean {
+  if (!groupId || !isGroupAllowed(groupId)) return false;
+  if (isAdminGroup(groupId)) return true;
+
+  const hasConfiguredAdminUsers = Boolean(env.ADMIN_USER_IDS && env.ADMIN_USER_IDS.trim());
+  if (hasConfiguredAdminUsers) {
+    return isAdminUser(userId);
+  }
+
+  if (!hasDedicatedAdminGroup() && groupId === getAdminGroupId()) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
  * 取得管理群組 Group ID（優先讀取 env.ADMIN_GROUP_ID，次取白名單中之幹部/管理群組，保底使用 DRIVER_GROUP_ID）
  */
 export function getAdminGroupId(): string {

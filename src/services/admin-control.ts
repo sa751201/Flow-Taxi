@@ -217,7 +217,7 @@ export async function handleAdminGroupCommand(
 
     return {
       type: 'text',
-      text: `📊【控制中心系統狀態】\n\n• 目前模式：${modeBadge}\n• 最後更新：${new Date(currentControlState.lastUpdated).toLocaleTimeString('zh-TW', { hour12: false })} (@${currentControlState.updatedBy})\n• 進行中訂單：${activeOrderCount} 筆\n\n可用指令：\n• 輸入「接管」：停止機器人，改為人員後台手動回覆\n• 輸入「恢復」：重新啟動機器人自動回覆與派單\n• 輸入「日報」：即時產生並預覽今日營運日報\n• 輸入「重啟預約單 #單號」：重啟司機逾 1 小時未按我知道了之預約單`,
+      text: `📊【控制中心系統狀態】\n\n• 目前模式：${modeBadge}\n• 最後更新：${new Date(currentControlState.lastUpdated).toLocaleTimeString('zh-TW', { hour12: false })} (@${currentControlState.updatedBy})\n• 進行中訂單：${activeOrderCount} 筆\n\n可用指令：\n• 輸入「當日訂單」：查看今日所有訂單列表\n• 輸入「接管」／「關閉自動回覆」：停止機器人，改為人員後台手動回覆\n• 輸入「恢復」／「開啟自動回覆」：重新啟動機器人自動回覆與派單\n• 輸入「日報」：即時產生並預覽今日營運日報\n• 輸入「重啟預約單 #單號」：重啟司機逾 1 小時未按我知道了之預約單`,
     };
   }
 

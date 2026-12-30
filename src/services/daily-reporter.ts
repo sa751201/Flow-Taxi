@@ -2,6 +2,8 @@ import { messagingApi } from '@line/bot-sdk';
 import { query } from '../db/index.js';
 import { env } from '../config/env.js';
 import { getLineClient } from './line-client.js';
+import { getTodayOrders, TodayOrderSummary } from '../db/queries/orders.js';
+import { extractScheduledTimeText, isReservationOrder } from './reservation.js';
 
 export interface DailySummaryStats {
   dateText: string;
@@ -37,7 +39,26 @@ export async function aggregateDailyStats(targetDate: Date = new Date()): Promis
   };
 
   if (!env.DATABASE_URL) {
-    return defaultStats;
+    const todayOrders = await getTodayOrders(targetDate);
+    if (todayOrders.length === 0) return defaultStats;
+    const totalOrders = todayOrders.length;
+    const completedOrders = todayOrders.filter((o) => ['accepted', 'picked_up', 'done'].includes(o.status)).length;
+    const noDriverOrders = todayOrders.filter((o) => o.status === 'no_driver').length;
+    const cancelledOrders = todayOrders.filter((o) => o.status === 'cancelled').length;
+    const estimatedTotalFare = todayOrders
+      .filter((o) => ['accepted', 'picked_up', 'done'].includes(o.status))
+      .reduce((sum, o) => sum + (Number(o.fare) || 0), 0);
+    const activeDriversCount = new Set(todayOrders.map((o) => o.driver_id).filter(Boolean)).size;
+    return {
+      dateText: dateDisplay,
+      totalOrders,
+      completedOrders,
+      noDriverOrders,
+      cancelledOrders,
+      matchRatePercent: totalOrders > 0 ? Math.round((completedOrders / totalOrders) * 100) : 0,
+      estimatedTotalFare,
+      activeDriversCount,
+    };
   }
 
   try {
@@ -220,6 +241,292 @@ export function createDailyReportFlexMessage(stats: DailySummaryStats): messagin
     type: 'flex',
     altText: `📊【每日營運戰報】今日總單量 ${stats.totalOrders} 筆，成功媒合率 ${stats.matchRatePercent}%`,
     contents: container,
+  };
+}
+
+function formatTaipeiTime(dateInput?: Date | string | null): string {
+  if (!dateInput) return '--:--';
+  const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  if (isNaN(d.getTime())) return '--:--';
+  return new Intl.DateTimeFormat('zh-TW', {
+    timeZone: 'Asia/Taipei',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(d);
+}
+
+function getOrderStatusMeta(status: string): { label: string; color: string } {
+  switch (status) {
+    case 'pending':
+    case 'dispatching':
+      return { label: '🟡 待接單', color: '#facc15' };
+    case 'accepted':
+      return { label: '🔵 已接單', color: '#38bdf8' };
+    case 'picked_up':
+      return { label: '🟢 載客中', color: '#4ade80' };
+    case 'done':
+      return { label: '✅ 已完成', color: '#a3e635' };
+    case 'cancelled':
+      return { label: '❌ 已取消', color: '#f87171' };
+    case 'no_driver':
+      return { label: '⚪ 無司機', color: '#a1a1aa' };
+    default:
+      return { label: status, color: '#d4d4d8' };
+  }
+}
+
+function truncateAddress(addr?: string | null, maxLen: number = 22): string {
+  const clean = (addr || '').trim();
+  if (!clean) return '未填';
+  return clean.length > maxLen ? `${clean.slice(0, maxLen)}…` : clean;
+}
+
+/**
+ * 產出管理員「當日訂單」列表 Flex Message（自動支援分頁 Carousel，每頁 8 筆，最多顯示 80 筆）
+ */
+export function createTodayOrdersFlexMessage(
+  orders: TodayOrderSummary[],
+  targetDate: Date = new Date()
+): messagingApi.FlexMessage {
+  const dateDisplay = new Intl.DateTimeFormat('zh-TW', {
+    timeZone: 'Asia/Taipei',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(targetDate);
+
+  const waitingCount = orders.filter((o) => ['pending', 'dispatching'].includes(o.status)).length;
+  const activeCount = orders.filter((o) => ['accepted', 'picked_up'].includes(o.status)).length;
+  const doneCount = orders.filter((o) => o.status === 'done').length;
+  const cancelledCount = orders.filter((o) => ['cancelled', 'no_driver'].includes(o.status)).length;
+  const totalRevenue = orders
+    .filter((o) => ['accepted', 'picked_up', 'done'].includes(o.status))
+    .reduce((sum, o) => sum + (Number(o.fare) || 0), 0);
+
+  const summaryLine = `待接 ${waitingCount}｜進行中 ${activeCount}｜完成 ${doneCount}｜取消/流單 ${cancelledCount}`;
+
+  if (orders.length === 0) {
+    const emptyBubble: messagingApi.FlexBubble = {
+      type: 'bubble',
+      size: 'mega',
+      header: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#18181b',
+        paddingAll: '18px',
+        contents: [
+          { type: 'text', text: '📋 當日訂單列表', color: '#C7FF2E', weight: 'bold', size: 'lg' },
+          { type: 'text', text: `${dateDisplay}｜共 0 筆`, color: '#a1a1aa', size: 'sm', margin: 'xs' },
+        ],
+      },
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#111114',
+        paddingAll: '24px',
+        contents: [
+          {
+            type: 'text',
+            text: '今日尚無訂單紀錄。',
+            color: '#d4d4d8',
+            size: 'md',
+            align: 'center',
+          },
+        ],
+      },
+    };
+    return {
+      type: 'flex',
+      altText: `📋 當日訂單列表（${dateDisplay}）共 0 筆`,
+      contents: emptyBubble,
+    };
+  }
+
+  const PAGE_SIZE = 8;
+  const MAX_PAGES = 10; // LINE Flex Carousel 上限 10 張卡片
+  const cappedOrders = orders.slice(0, PAGE_SIZE * MAX_PAGES);
+  const totalPages = Math.ceil(cappedOrders.length / PAGE_SIZE);
+
+  const buildPageBubble = (pageOrders: TodayOrderSummary[], pageIndex: number): messagingApi.FlexBubble => {
+    const itemBoxes: messagingApi.FlexComponent[] = [];
+
+    pageOrders.forEach((ord, idx) => {
+      if (idx > 0) {
+        itemBoxes.push({ type: 'separator', color: '#27272a', margin: 'md' });
+      }
+
+      const statusMeta = getOrderStatusMeta(ord.status);
+      const isAirport = ord.service_type === 'airport';
+      const isRes = isReservationOrder(ord);
+      const schedText = isRes ? extractScheduledTimeText(ord) : '';
+      const shortSched = schedText ? schedText.replace(/^\d{4}\//, '') : '';
+      const typeTag = isAirport
+        ? `✈️ 機場${shortSched ? ` ${shortSched}` : ''}`
+        : isRes
+          ? `📅 預約${shortSched ? ` ${shortSched}` : ''}`
+          : '⚡ 即時';
+
+      const timeStr = formatTaipeiTime(ord.created_at);
+      const shortId = `#${ord.id.slice(-4)}`;
+      const driverLabel = ord.driver_name
+        ? `👤 ${ord.driver_name}${ord.driver_plate ? ` (${ord.driver_plate})` : ''}`
+        : ord.driver_id
+          ? `👤 司機 ${ord.driver_id.slice(-4)}`
+          : '👤 尚未指派';
+      const fareLabel = ord.fare && Number(ord.fare) > 0 ? `$${Math.round(Number(ord.fare))}` : '未定/跳錶';
+
+      itemBoxes.push({
+        type: 'box',
+        layout: 'vertical',
+        margin: idx === 0 ? 'none' : 'md',
+        spacing: 'xs',
+        contents: [
+          {
+            type: 'box',
+            layout: 'horizontal',
+            alignItems: 'center',
+            contents: [
+              {
+                type: 'text',
+                text: `${typeTag} ${shortId}`,
+                color: '#f4f4f5',
+                weight: 'bold',
+                size: 'sm',
+                flex: 6,
+                wrap: true,
+              },
+              {
+                type: 'text',
+                text: statusMeta.label,
+                color: statusMeta.color,
+                weight: 'bold',
+                size: 'xs',
+                align: 'end',
+                flex: 4,
+              },
+            ],
+          },
+          {
+            type: 'text',
+            text: `上：${truncateAddress(ord.pickup_address, 26)}`,
+            color: '#e4e4e7',
+            size: 'xs',
+            wrap: true,
+          },
+          {
+            type: 'text',
+            text: `下：${truncateAddress(ord.dropoff_address, 26)}`,
+            color: '#a1a1aa',
+            size: 'xs',
+            wrap: true,
+          },
+          {
+            type: 'box',
+            layout: 'horizontal',
+            contents: [
+              {
+                type: 'text',
+                text: `${timeStr}｜${driverLabel}`,
+                color: '#a1a1aa',
+                size: 'xxs',
+                flex: 7,
+                wrap: true,
+              },
+              {
+                type: 'text',
+                text: fareLabel,
+                color: '#C7FF2E',
+                weight: 'bold',
+                size: 'xs',
+                align: 'end',
+                flex: 3,
+              },
+            ],
+          },
+        ],
+      });
+    });
+
+    const pageTitle = totalPages > 1 ? `📋 當日訂單列表 (${pageIndex + 1}/${totalPages})` : '📋 當日訂單列表';
+
+    return {
+      type: 'bubble',
+      size: 'mega',
+      header: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#18181b',
+        paddingAll: '16px',
+        spacing: 'xs',
+        contents: [
+          {
+            type: 'box',
+            layout: 'horizontal',
+            alignItems: 'center',
+            contents: [
+              { type: 'text', text: pageTitle, color: '#C7FF2E', weight: 'bold', size: 'md', flex: 7 },
+              { type: 'text', text: `共 ${orders.length} 筆`, color: '#ffffff', weight: 'bold', size: 'sm', align: 'end', flex: 3 },
+            ],
+          },
+          {
+            type: 'text',
+            text: `${dateDisplay}｜已接/完成金額 $${totalRevenue}`,
+            color: '#d4d4d8',
+            size: 'xs',
+          },
+          {
+            type: 'text',
+            text: summaryLine,
+            color: '#a1a1aa',
+            size: 'xxs',
+            wrap: true,
+          },
+        ],
+      },
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#111114',
+        paddingAll: '16px',
+        contents: itemBoxes,
+      },
+      ...(orders.length > cappedOrders.length && pageIndex === totalPages - 1
+        ? {
+            footer: {
+              type: 'box',
+              layout: 'vertical',
+              backgroundColor: '#18181b',
+              paddingAll: '10px',
+              contents: [
+                {
+                  type: 'text',
+                  text: `※ 僅顯示最新 ${cappedOrders.length} 筆（今日共 ${orders.length} 筆）`,
+                  color: '#a1a1aa',
+                  size: 'xxs',
+                  align: 'center',
+                },
+              ],
+            },
+          }
+        : {}),
+    };
+  };
+
+  const bubbles = Array.from({ length: totalPages }, (_, pageIdx) =>
+    buildPageBubble(cappedOrders.slice(pageIdx * PAGE_SIZE, (pageIdx + 1) * PAGE_SIZE), pageIdx)
+  );
+
+  return {
+    type: 'flex',
+    altText: `📋 當日訂單列表（${dateDisplay}）共 ${orders.length} 筆｜${summaryLine}`,
+    contents:
+      bubbles.length === 1
+        ? bubbles[0]
+        : {
+            type: 'carousel',
+            contents: bubbles,
+          },
   };
 }
 

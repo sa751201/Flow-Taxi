@@ -1053,3 +1053,93 @@ export async function completeOrderWithFare(
 
   return order;
 }
+
+export interface TodayOrderSummary extends Order {
+  driver_name?: string | null;
+  driver_plate?: string | null;
+}
+
+/**
+ * 取得指定日期在台北時區 (Asia/Taipei) 的 YYYY-MM-DD 字串
+ */
+export function getTaipeiDateKey(date: Date | string | number): string {
+  const d = date instanceof Date ? date : new Date(date);
+  if (isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Taipei',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d);
+}
+
+/**
+ * 取得「當日訂單」列表（台北時區，包含今日建立之訂單，以及預約時間落在今日的預約單）
+ * 合併 PostgreSQL 與記憶體備援快取，並補上接單司機姓名與車牌，依建立時間由新到舊排序。
+ */
+export async function getTodayOrders(targetDate: Date = new Date()): Promise<TodayOrderSummary[]> {
+  const todayKey = getTaipeiDateKey(targetDate);
+  const merged = new Map<string, TodayOrderSummary>();
+
+  if (env.DATABASE_URL) {
+    try {
+      const sql = `
+        SELECT
+          o.*,
+          ST_Y(o.pickup_geog::geometry) as pickup_lat,
+          ST_X(o.pickup_geog::geometry) as pickup_lng,
+          ST_Y(o.dropoff_geog::geometry) as dropoff_lat,
+          ST_X(o.dropoff_geog::geometry) as dropoff_lng,
+          d.display_name as driver_name,
+          d.plate_number as driver_plate
+        FROM orders o
+        LEFT JOIN drivers d ON o.driver_id = d.line_user_id
+        WHERE (o.created_at AT TIME ZONE 'Asia/Taipei')::date = $1::date
+           OR (o.scheduled_time IS NOT NULL AND (o.scheduled_time AT TIME ZONE 'Asia/Taipei')::date = $1::date)
+        ORDER BY o.created_at DESC
+        LIMIT 120;
+      `;
+      const result = await query<TodayOrderSummary>(sql, [todayKey]);
+      for (const row of result.rows) {
+        merged.set(row.id, row);
+      }
+    } catch (err: any) {
+      console.warn('[DB Fallback] getTodayOrders 改用記憶體快取:', err.message);
+    }
+  }
+
+  for (const ord of memoryOrders.values()) {
+    const createdKey = ord.created_at ? getTaipeiDateKey(ord.created_at) : '';
+    const scheduledDate = getScheduledDate(ord);
+    const scheduledKey = scheduledDate ? getTaipeiDateKey(scheduledDate) : '';
+    if (createdKey !== todayKey && scheduledKey !== todayKey) {
+      continue;
+    }
+
+    const existing = merged.get(ord.id);
+    if (!existing) {
+      let driverName: string | null = null;
+      let driverPlate: string | null = null;
+      if (ord.driver_id) {
+        try {
+          const drv = await getDriverById(ord.driver_id);
+          driverName = drv?.display_name || null;
+          driverPlate = drv?.plate_number || null;
+        } catch {
+          // ignore
+        }
+      }
+      merged.set(ord.id, {
+        ...ord,
+        driver_name: driverName,
+        driver_plate: driverPlate,
+      });
+    }
+  }
+
+  return Array.from(merged.values()).sort((a, b) => {
+    const ta = a.created_at ? new Date(a.created_at).getTime() : 0;
+    const tb = b.created_at ? new Date(b.created_at).getTime() : 0;
+    return tb - ta;
+  });
+}

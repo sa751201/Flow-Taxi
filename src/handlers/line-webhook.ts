@@ -38,6 +38,7 @@ import {
   getOrderDefaultFare,
   completeOrderWithFare,
   extractFixedRoute,
+  getTodayOrders,
   Order,
 } from '../db/queries/orders.js';
 import { matchRegularCustomerRoute } from '../db/queries/regular-customers.js';
@@ -57,11 +58,11 @@ import {
 import { linkDriverRichMenu, syncUserRichMenuByRole } from '../services/rich-menu.js';
 import { dispatchEngine } from '../app.js';
 import { calculateFare } from '../services/fare-calculator.js';
-import { isGroupAllowed, isAdminGroup } from '../services/group-whitelist.js';
+import { isGroupAllowed, isAdminGroup, canRunAdminCommandInGroup } from '../services/group-whitelist.js';
 import { recordObservedGroup } from '../services/observed-groups.js';
 import { handleAdminGroupCommand, isManualTakeoverActive } from '../services/admin-control.js';
 import { checkSilentQuestion, createSilentAlertForAdmin } from '../services/silent-questions.js';
-import { aggregateDailyStats, createDailyReportFlexMessage } from '../services/daily-reporter.js';
+import { aggregateDailyStats, createDailyReportFlexMessage, createTodayOrdersFlexMessage } from '../services/daily-reporter.js';
 import {
   parseScheduledTimeString,
   isFutureReservation,
@@ -566,6 +567,19 @@ export async function handleLineEvents(events: WebhookEvent[]) {
           const groupId = (event.source as webhook.GroupSource).groupId;
           if (!isGroupAllowed(groupId)) {
             console.warn(`⛔ [Group Whitelist] 忽略來自未授權群組 ${groupId} 的文字訊息: "${text}"`);
+            continue;
+          }
+
+          // 管理員「當日訂單」查詢指令（幹部群組皆可用；或由 ADMIN_USER_IDS / 未獨立設幹部群時的預設群組使用）
+          if (
+            ['當日訂單', '今日訂單', '當天訂單', '今天訂單', '查當日訂單', '查看當日訂單'].includes(text.trim()) &&
+            canRunAdminCommandInGroup(groupId, senderUserId)
+          ) {
+            const todayOrders = await getTodayOrders();
+            await lineClient.replyMessage({
+              replyToken,
+              messages: [createTodayOrdersFlexMessage(todayOrders)],
+            });
             continue;
           }
 
