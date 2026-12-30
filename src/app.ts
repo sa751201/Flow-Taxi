@@ -641,60 +641,78 @@ app.post('/api/driver/trip-action', async (req, res) => {
 
     const lineClient = getLineClient();
     const customerId = order.customer_id;
+    const canPushToCustomer =
+      Boolean(customerId) &&
+      customerId !== 'UNKNOWN_CUSTOMER' &&
+      !customerId.startsWith('mock_') &&
+      !customerId.startsWith('DEV_');
 
     if (action === 'arrived') {
       // 司機回報到達上車點：持久化記錄到達狀態
       await markDriverArrived(orderId);
-      if (customerId && customerId !== 'UNKNOWN_CUSTOMER') {
-        await lineClient.pushMessage({
-          to: customerId,
-          messages: [
-            {
-              type: 'text',
-              text: `🚖 司機已抵達指定上車地（${order.pickup_address}），請確認車號車色後上車！\n\n⏳ 溫馨提醒：司機等待時間為您選擇的時間加上 5 分鐘緩衝（例如選「準時」，司機可等候 5 分鐘）。超過緩衝 5 分鐘後，將按每分鐘計費。`,
-              quickReply: {
-                items: [
-                  {
-                    type: 'action',
-                    action: {
-                      type: 'message',
-                      label: '🟢 準時前往',
-                      text: '準時前來，正在前往上車點',
+      if (canPushToCustomer) {
+        try {
+          await lineClient.pushMessage({
+            to: customerId,
+            messages: [
+              {
+                type: 'text',
+                text: `🚖 司機已抵達指定上車地（${order.pickup_address}），請確認車號車色後上車！\n\n⏳ 溫馨提醒：司機等待時間為您選擇的時間加上 5 分鐘緩衝（例如選「準時」，司機可等候 5 分鐘）。超過緩衝 5 分鐘後，將按每分鐘計費。`,
+                quickReply: {
+                  items: [
+                    {
+                      type: 'action',
+                      action: {
+                        type: 'message',
+                        label: '🟢 準時前往',
+                        text: '準時前來，正在前往上車點',
+                      },
                     },
-                  },
-                  {
-                    type: 'action',
-                    action: {
-                      type: 'message',
-                      label: '🟡 稍等 1-5 分鐘',
-                      text: '稍候片刻，約晚 1-5 分鐘抵達',
+                    {
+                      type: 'action',
+                      action: {
+                        type: 'message',
+                        label: '🟡 稍等 1-5 分鐘',
+                        text: '稍候片刻，約晚 1-5 分鐘抵達',
+                      },
                     },
-                  },
-                ],
+                  ],
+                },
               },
-            },
-          ],
-        });
+            ],
+          });
+        } catch (pushErr: any) {
+          console.warn('[Trip Action arrived] 推播乘客到達通知失敗（不影響司機狀態更新）:', pushErr.message);
+        }
       }
       return res.json({ success: true, message: '已通知乘客您已到達！' });
     } else if (action === 'picked_up') {
       // 司機回報客上
       await updateOrderStatus(orderId, 'picked_up');
-      if (customerId && customerId !== 'UNKNOWN_CUSTOMER') {
-        await lineClient.pushMessage({
-          to: customerId,
-          messages: [
-            {
-              type: 'text',
-              text: '🚕 乘客已上車，行程啟動中！繫好安全帶，祝您路途平安順心！✨',
-            },
-          ],
-        });
+      if (canPushToCustomer) {
+        try {
+          await lineClient.pushMessage({
+            to: customerId,
+            messages: [
+              {
+                type: 'text',
+                text: '🚕 乘客已上車，行程啟動中！繫好安全帶，祝您路途平安順心！✨',
+              },
+            ],
+          });
+        } catch (pushErr: any) {
+          console.warn('[Trip Action picked_up] 推播乘客上車通知失敗（不影響司機狀態更新）:', pushErr.message);
+        }
       }
 
       // 同步向司機 1:1 OA 發送包含金額、「確認金額並回報」與「調整訂單金額並回報」按鈕的訂單 Flex Message
       const targetDriverId = driverId || order.driver_id;
-      if (targetDriverId) {
+      if (
+        targetDriverId &&
+        targetDriverId !== 'driver_guest' &&
+        !targetDriverId.startsWith('mock_') &&
+        !targetDriverId.startsWith('DEV_')
+      ) {
         try {
           const driverProfile = await getDriverProfile(targetDriverId);
           const defaultFare = getOrderDefaultFare(order);
@@ -722,17 +740,23 @@ app.post('/api/driver/trip-action', async (req, res) => {
       const targetDriverId = driverId || order.driver_id;
       const newPoints = targetDriverId ? await addDriverCompensationPoint(targetDriverId, 1) : 1;
 
-      if (customerId && customerId !== 'UNKNOWN_CUSTOMER') {
+      if (customerId) {
         endCustomerChatSession(customerId);
-        await lineClient.pushMessage({
-          to: customerId,
-          messages: [
-            {
-              type: 'text',
-              text: `⚠️ 司機已於指定上車地（${order.pickup_address}）等候，因未見您出現，本趟叫車訂單（#${order.id.slice(-4)}）已取消。如需再次用車，請重新預約叫車。`,
-            },
-          ],
-        });
+      }
+      if (canPushToCustomer) {
+        try {
+          await lineClient.pushMessage({
+            to: customerId,
+            messages: [
+              {
+                type: 'text',
+                text: `⚠️ 司機已於指定上車地（${order.pickup_address}）等候，因未見您出現，本趟叫車訂單（#${order.id.slice(-4)}）已取消。如需再次用車，請重新預約叫車。`,
+              },
+            ],
+          });
+        } catch (pushErr: any) {
+          console.warn('[Trip Action no_show] 推播乘客取消通知失敗（不影響取消與補點）:', pushErr.message);
+        }
       }
       return res.json({
         success: true,
