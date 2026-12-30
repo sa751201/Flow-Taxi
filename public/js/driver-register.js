@@ -191,11 +191,16 @@ document.getElementById('submit-btn')?.addEventListener('click', async () => {
   statusBox.classList.remove('hidden');
 
   try {
+    const resolvedUserId =
+      currentUserId ||
+      (typeof liff !== 'undefined' && liff.getDecodedIDToken ? liff.getDecodedIDToken()?.sub : null) ||
+      'WEB_DRIVER_' + Date.now();
+
     const res = await fetch('/api/driver/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        userId: currentUserId || (typeof liff !== 'undefined' && liff.getDecodedIDToken ? liff.getDecodedIDToken()?.sub : null) || 'DEV_DRIVER_' + Date.now(),
+        userId: resolvedUserId,
         idToken: currentIdToken,
         displayName,
         plateNumber,
@@ -211,10 +216,35 @@ document.getElementById('submit-btn')?.addEventListener('click', async () => {
       throw new Error(result.error || `伺服器回應異常 (HTTP ${res.status})`);
     }
 
+    // 同步儲存本機司機登入狀態，讓網頁版返回接單大廳後立即登入
+    const savedDriverId = result.driver?.line_user_id || resolvedUserId;
+    try {
+      localStorage.setItem('flow_taxi_driver_id', savedDriverId);
+      localStorage.setItem(
+        'flow_taxi_driver_profile',
+        JSON.stringify({
+          userId: savedDriverId,
+          displayName,
+          plateNumber: plateNumber.toUpperCase(),
+          carBrand,
+          carColor,
+          phone,
+          notes,
+          isVerified: true,
+        })
+      );
+    } catch (_) {}
+
     // 成功狀態切換 (表格呈現)
     document.getElementById('form-card').classList.add('hidden');
     const successScreen = document.getElementById('success-screen');
     successScreen.classList.remove('hidden');
+
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('source') === 'web') {
+      const closeTextEl = document.getElementById('btn-register-close-text');
+      if (closeTextEl) closeTextEl.textContent = '返回接單大廳（立即開始接單）';
+    }
 
     document.getElementById('res-name').textContent = displayName;
     document.getElementById('res-plate').textContent = plateNumber;
@@ -248,7 +278,34 @@ document.getElementById('submit-btn')?.addEventListener('click', async () => {
   }
 });
 
+function goBackFromRegisterPage() {
+  const urlParams = new URLSearchParams(window.location.search);
+  const isWebSource = urlParams.get('source') === 'web';
+  const sameOriginReferrer =
+    document.referrer && document.referrer.startsWith(window.location.origin);
+
+  if (sameOriginReferrer && window.history.length > 1) {
+    window.history.back();
+    return;
+  }
+  if (isWebSource) {
+    window.location.href = '/driver/app';
+    return;
+  }
+  if (window.history.length > 1) {
+    window.history.back();
+    return;
+  }
+  closeLiffWindow();
+}
+window.goBackFromRegisterPage = goBackFromRegisterPage;
+
 function closeLiffWindow() {
+  const urlParams = new URLSearchParams(window.location.search);
+  if (urlParams.get('source') === 'web') {
+    window.location.href = '/driver/app';
+    return;
+  }
   try {
     if (typeof liff !== 'undefined' && liff.isInClient && liff.isInClient()) {
       liff.closeWindow();

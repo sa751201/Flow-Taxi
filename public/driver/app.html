@@ -1362,15 +1362,22 @@
           <p id="lookup-modal-error" class="hidden text-xs text-rose-400 font-bold"></p>
         </div>
         <div class="grid grid-cols-2 gap-2.5 pt-1">
-          <button id="btn-cancel-lookup" type="button" class="driver-btn-secondary py-2.5 text-xs">
+          <button id="btn-cancel-lookup" type="button" class="driver-btn-secondary py-3 text-sm font-bold">
             取消
           </button>
-          <button id="btn-confirm-lookup" type="button" class="driver-btn-primary py-2.5 text-xs">
+          <button id="btn-confirm-lookup" type="button" class="driver-btn-primary py-3 text-sm font-black">
             立即登入
           </button>
         </div>
-        <div class="pt-2 border-t border-[#2A2A32] text-[11px] text-[#71717A]">
-          💡 若在 LINE 官方帳號內點擊圖文選單開啟，將自動以 LINE 身分登入。
+        <div class="pt-3 border-t border-[#2A2A32] space-y-2.5">
+          <a id="btn-go-register" href="/driver/register?source=web"
+             class="w-full py-3 px-4 rounded-xl bg-[#22222A] hover:bg-[#2C2C38] active:scale-95 text-[#C7FF2E] border border-[#C7FF2E]/45 text-sm font-black transition flex items-center justify-center gap-1.5">
+            <span>📝</span>
+            <span>新司機註冊（填寫基本資料）</span>
+          </a>
+          <p class="text-[11px] text-[#71717A]">
+            💡 若在 LINE 官方帳號內點擊圖文選單開啟，將自動以 LINE 身分登入。
+          </p>
         </div>
       </div>
     </div>
