@@ -232,6 +232,12 @@
     .map-floating-ctrl {
       z-index: 1000 !important;
     }
+    .driver-modal-overlay {
+      z-index: 1200 !important;
+      isolation: isolate;
+      transform: translateZ(0);
+      -webkit-transform: translateZ(0);
+    }
   </style>
 </head>
 <body class="bg-[#0A0A0C] text-neutral-100 select-none overflow-x-hidden min-h-screen">
@@ -1133,11 +1139,13 @@
       </div>
     </aside>
 
-    <!-- ==============================================================
-         6.5. 訂單篩選 Modal (距離範圍與訂單類型) - Pilo 風格
-         ============================================================== -->
-    <div id="order-filter-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div class="bg-[#141416] text-white rounded-t-3xl sm:rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-[#2B2B32] space-y-5 animate-in slide-in-from-bottom duration-200">
+  </div><!-- End #app-container -->
+
+  <!-- ==============================================================
+       6.5. 訂單篩選 Modal (移出 #app-container 頂層獨立渲染，杜絕 iOS 層級閃爍)
+       ============================================================== -->
+  <div id="order-filter-modal" class="driver-modal-overlay hidden fixed inset-0 bg-black/80 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-[#141416] text-white rounded-t-3xl sm:rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-[#2B2B32] space-y-5">
         <!-- 頂部標題與關閉按鈕 -->
         <div class="flex items-center justify-between border-b border-[#24242A] pb-3.5">
           <div class="flex items-center gap-2.5">
@@ -1209,8 +1217,8 @@
     <!-- ==============================================================
          6.6. 訂單排序 Modal (最新 / 離我距離 / 價格 / 離家近) - Pilo 風格
          ============================================================== -->
-    <div id="order-sort-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div class="bg-[#141416] text-white rounded-t-3xl sm:rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-[#2B2B32] space-y-4 animate-in slide-in-from-bottom duration-200">
+    <div id="order-sort-modal" class="driver-modal-overlay hidden fixed inset-0 bg-black/80 flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div class="bg-[#141416] text-white rounded-t-3xl sm:rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-[#2B2B32] space-y-4">
         <!-- 頂部標題與關閉 -->
         <div class="flex items-center justify-between border-b border-[#24242A] pb-3.5">
           <div class="flex items-center gap-2.5">
@@ -1269,8 +1277,8 @@
     <!-- ==============================================================
          6.7. 住家位置設定 Modal (供順路回家 / 離家近排序使用) - Pilo 風格
          ============================================================== -->
-    <div id="home-location-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div class="bg-[#141416] text-white rounded-t-3xl sm:rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-[#2B2B32] space-y-4 animate-in slide-in-from-bottom duration-200">
+    <div id="home-location-modal" class="driver-modal-overlay hidden fixed inset-0 bg-black/80 flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div class="bg-[#141416] text-white rounded-t-3xl sm:rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-[#2B2B32] space-y-4">
         <!-- 頂部標題與關閉 -->
         <div class="flex items-center justify-between border-b border-[#24242A] pb-3.5">
           <div class="flex items-center gap-2.5">
@@ -1323,7 +1331,7 @@
     <!-- ==============================================================
          7. Driver Lookup / Login Modal (車牌或電話快速登入 — Unified Dark)
          ============================================================== -->
-    <div id="driver-lookup-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div id="driver-lookup-modal" class="driver-modal-overlay hidden fixed inset-0 bg-black/80 flex items-center justify-center p-4">
       <div class="driver-card rounded-3xl p-6 max-w-xs w-full text-center space-y-4">
         <div class="w-14 h-14 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-300 mx-auto flex items-center justify-center text-2xl">
           🔑
@@ -1355,7 +1363,7 @@
     <!-- ==============================================================
          8. Dispatch Phone Modal (中控代撥電話提示視窗 — Unified Dark)
          ============================================================== -->
-    <div id="phone-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div id="phone-modal" class="driver-modal-overlay hidden fixed inset-0 bg-black/80 flex items-center justify-center p-4">
       <div class="driver-card rounded-3xl p-6 max-w-xs w-full text-center space-y-4">
         <div class="w-14 h-14 rounded-full bg-[#C7FF2E]/15 border border-[#C7FF2E]/40 text-[#C7FF2E] mx-auto flex items-center justify-center text-2xl">
           📞
@@ -1379,7 +1387,7 @@
     <!-- ==============================================================
          9. Destination Input Modal (補填下車地點 — Unified Dark)
          ============================================================== -->
-    <div id="dropoff-input-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 transition-opacity">
+    <div id="dropoff-input-modal" class="driver-modal-overlay hidden fixed inset-0 bg-black/80 flex items-center justify-center p-4">
       <div class="driver-card rounded-3xl p-6 max-w-sm w-full space-y-4">
         <div class="flex items-center gap-3">
           <div class="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-amber-300 flex items-center justify-center text-2xl font-bold shrink-0">
@@ -1408,9 +1416,7 @@
       </div>
     </div>
 
-  </div>
-
   <!-- Main Script -->
-  <script src="/js/driver-app.js?v=20261230c"></script>
+  <script src="/js/driver-app.js?v=20261230d"></script>
 </body>
 </html>

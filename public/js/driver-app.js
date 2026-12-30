@@ -140,29 +140,17 @@
   }
   window.__triggerHaptic = triggerHaptic;
 
-  function animateNumberTicker(el, fromVal, toVal, duration = 380, prefix = '', suffix = '') {
+  function animateNumberTicker(el, fromVal, toVal, duration = 160, prefix = '', suffix = '') {
     if (!el) return;
-    const start = Number(fromVal) || 0;
     const end = Number(toVal) || 0;
-    if (start === end) {
-      el.textContent = `${prefix}${end}${suffix}`;
-      return;
-    }
-    const startTime = performance.now();
-    function tick(now) {
-      const elapsed = now - startTime;
-      const progress = Math.min(elapsed / duration, 1);
-      // easeOutCubic
-      const ease = 1 - Math.pow(1 - progress, 3);
-      const current = Math.round(start + (end - start) * ease);
-      el.textContent = `${prefix}${current}${suffix}`;
-      if (progress < 1) {
-        requestAnimationFrame(tick);
-      } else {
-        el.textContent = `${prefix}${end}${suffix}`;
-      }
-    }
-    requestAnimationFrame(tick);
+    const nextText = `${prefix}${end}${suffix}`;
+    if (el.textContent === nextText) return;
+    el.style.transition = `opacity ${Math.min(duration, 200)}ms ease-out`;
+    el.style.opacity = '0.35';
+    el.textContent = nextText;
+    requestAnimationFrame(() => {
+      el.style.opacity = '1';
+    });
   }
   window.__animateNumberTicker = animateNumberTicker;
 
@@ -1169,6 +1157,16 @@
     }, 4000);
   }
 
+  let lastOrdersRenderKey = '';
+
+  function isAnyOverlayModalOpen() {
+    const ids = ['order-filter-modal', 'order-sort-modal', 'home-location-modal'];
+    return ids.some((id) => {
+      const el = document.getElementById(id);
+      return el && !el.classList.contains('hidden');
+    });
+  }
+
   async function fetchNearbyOrders() {
     if (!isDriverOnline) {
       renderOrdersList([]);
@@ -1184,13 +1182,16 @@
       nearbyOrders = orders;
 
       checkNewOrdersNotification(orders);
-      renderOrdersList(orders);
+      // 開啟篩選／排序選單期間暫緩背景清單重繪，避免行動裝置瀏覽器圖層閃爍
+      if (!isAnyOverlayModalOpen()) {
+        renderOrdersList(orders);
+      }
       updateRadarOrderMarkers(orders);
 
       const countBadge = document.getElementById('orders-count-badge');
-      if (countBadge) {
+      if (countBadge && !isAnyOverlayModalOpen()) {
         const prev = parseInt(countBadge.textContent) || 0;
-        animateNumberTicker(countBadge, prev, orders.length, 300);
+        animateNumberTicker(countBadge, prev, orders.length, 160);
       }
 
       const mapSubtext = document.getElementById('map-status-subtext');
@@ -1341,8 +1342,21 @@
 
     if (countBadge) {
       const prev = parseInt(countBadge.textContent) || 0;
-      animateNumberTicker(countBadge, prev, filtered.length, 300);
+      animateNumberTicker(countBadge, prev, filtered.length, 160);
     }
+
+    // 若清單內容、篩選、排序與新進單狀態皆無變化，略過 innerHTML 重寫以消除畫面閃爍
+    const renderKey = [
+      currentOrderFilter,
+      currentDistanceFilter,
+      currentOrderSort,
+      driverHomeLocation ? `${driverHomeLocation.lat},${driverHomeLocation.lng}` : '',
+      filtered.map((o) => `${o.id}:${o.status}:${o.fare || ''}:${freshPopOrderIds.has(o.id) ? '1' : '0'}`).join('|'),
+    ].join('::');
+    if (renderKey === lastOrdersRenderKey && container && container.children.length > 0) {
+      return;
+    }
+    lastOrdersRenderKey = renderKey;
 
     // 3. 若無符合訂單，顯示輕量雷達掃描卡片
     if (filtered.length === 0) {
@@ -2528,10 +2542,14 @@
 
     btnCloseFilterModal?.addEventListener('click', () => {
       filterModal?.classList.add('hidden');
+      renderOrdersList(nearbyOrders);
     });
 
     filterModal?.addEventListener('click', (e) => {
-      if (e.target === filterModal) filterModal.classList.add('hidden');
+      if (e.target === filterModal) {
+        filterModal.classList.add('hidden');
+        renderOrdersList(nearbyOrders);
+      }
     });
 
     document.querySelectorAll('.modal-filter-type-opt').forEach((btn) => {
@@ -2640,10 +2658,14 @@
 
     btnCloseSortModal?.addEventListener('click', () => {
       sortModal?.classList.add('hidden');
+      renderOrdersList(nearbyOrders);
     });
 
     sortModal?.addEventListener('click', (e) => {
-      if (e.target === sortModal) sortModal.classList.add('hidden');
+      if (e.target === sortModal) {
+        sortModal.classList.add('hidden');
+        renderOrdersList(nearbyOrders);
+      }
     });
 
     document.querySelectorAll('.modal-sort-opt').forEach((btn) => {

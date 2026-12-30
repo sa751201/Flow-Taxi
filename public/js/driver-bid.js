@@ -25,28 +25,17 @@ function triggerHaptic(type = 'light') {
   } catch (_) {}
 }
 
-function animateNumberTicker(el, fromVal, toVal, duration = 240) {
+function animateNumberTicker(el, fromVal, toVal) {
   if (!el) return;
-  const start = Number(fromVal) || 0;
   const end = Number(toVal) || 0;
-  if (start === end) {
-    el.textContent = String(end);
-    return;
-  }
-  const startTime = performance.now();
-  function tick(now) {
-    const elapsed = now - startTime;
-    const progress = Math.min(elapsed / duration, 1);
-    const ease = 1 - Math.pow(1 - progress, 3);
-    const current = Math.round(start + (end - start) * ease);
-    el.textContent = String(current);
-    if (progress < 1) {
-      requestAnimationFrame(tick);
-    } else {
-      el.textContent = String(end);
-    }
-  }
-  requestAnimationFrame(tick);
+  const nextText = String(end);
+  if (el.textContent === nextText) return;
+  el.style.transition = 'opacity 160ms ease-out';
+  el.style.opacity = '0.35';
+  el.textContent = nextText;
+  requestAnimationFrame(() => {
+    el.style.opacity = '1';
+  });
 }
 
 function showNotWinnerPopup(winnerDriverName) {
