@@ -1,7 +1,7 @@
 import { webhook, messagingApi } from '@line/bot-sdk';
 import { getLineClient } from '../services/line-client.js';
 import { query } from '../db/index.js';
-import { env } from '../config/env.js';
+import { env, getAppBaseUrl } from '../config/env.js';
 import { parseDriverRegistrationText } from '../services/driver-parser.js';
 import { parseCustomerOrderMessage } from '../services/order-parser.js';
 import { upsertDriver, getDriverById, addDriverCompensationPoint } from '../db/queries/drivers.js';
@@ -103,7 +103,7 @@ export async function handleLineEvents(events: WebhookEvent[]) {
       // 取得註冊 LIFF 網址
       const registerUrl = env.LIFF_ID
         ? `https://liff.line.me/${env.LIFF_ID}/driver/register`
-        : 'https://flow-taxi-production.up.railway.app/driver/register';
+        : `${getAppBaseUrl()}/driver/register`;
 
       // ==========================================
       // A. 處理 Postback 事件 (例如點擊「修改已登記資料」)
@@ -1720,7 +1720,7 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
               const targetGroupId = env.DRIVER_GROUP_ID || 'C5179346ac8b2f3312cabe051ca818355';
               const bidUrl = env.LIFF_ID
                 ? `https://liff.line.me/${env.LIFF_ID}/driver/bid?orderId=${targetOrder.id}`
-                : `https://flow-taxi-production.up.railway.app/driver/bid?orderId=${targetOrder.id}`;
+                : `${getAppBaseUrl()}/driver/bid?orderId=${targetOrder.id}`;
               if (targetGroupId) {
                 try {
                   const noteMeta = extractOrderMetadataFromNote(targetOrder.note);
@@ -2280,12 +2280,12 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
                 // 司機接單 LIFF 網址
                 const bidUrl = env.LIFF_ID
                   ? `https://liff.line.me/${env.LIFF_ID}/driver/bid?orderId=${newOrder.id}`
-                  : `https://flow-taxi-production.up.railway.app/driver/bid?orderId=${newOrder.id}`;
+                  : `${getAppBaseUrl()}/driver/bid?orderId=${newOrder.id}`;
 
                 // 需求 3: 回報為短距離單 LIFF 網址
                 const shortTripUrl = env.LIFF_ID
                   ? `https://liff.line.me/${env.LIFF_ID}/driver/short-trip?orderId=${newOrder.id}`
-                  : `https://flow-taxi-production.up.railway.app/driver/short-trip?orderId=${newOrder.id}`;
+                  : `${getAppBaseUrl()}/driver/short-trip?orderId=${newOrder.id}`;
 
                 // 預約單出現邏輯：
                 // - 若距離上車時間 > 10 小時，暫不在聊天室跳出 Flex Message，待上車前 10 小時由排程自動跳出（並每 30 分鐘重跳一次）

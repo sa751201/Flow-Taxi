@@ -2,6 +2,7 @@
 let currentUserId = null;
 let currentIdToken = null;
 let currentLineProfile = null;
+let currentOaUrl = 'https://line.me/R/ti/p/@688muuaw';
 
 async function initLiff() {
   const avatarEl = document.getElementById('driver-avatar');
@@ -10,6 +11,9 @@ async function initLiff() {
     const configRes = await fetch('/api/config');
     const config = await configRes.json();
     const liffId = config.liffId;
+    if (config.oaUrl) {
+      currentOaUrl = config.oaUrl;
+    }
 
     const cachedId = localStorage.getItem('flow_taxi_driver_id');
     const webDriverId = cachedId && cachedId !== 'driver_guest' ? cachedId : null;
@@ -261,7 +265,7 @@ function closeLiffWindow() {
   window.close();
   // 若仍無法關閉，導向 LINE 官方帳號聊天室
   setTimeout(() => {
-    window.location.href = 'https://line.me/R/ti/p/@688muuaw';
+    window.location.href = currentOaUrl;
   }, 200);
 }
 window.closeLiffWindow = closeLiffWindow;

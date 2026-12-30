@@ -31,11 +31,31 @@ const envSchema = z.object({
   DISPATCH_WINDOW_SECONDS: z.coerce.number().default(30),
   NO_DRIVER_EXPAND_SECONDS: z.coerce.number().default(30),
 
-  // Server
+  // Server & Multi-Service Deployment
   PORT: z.coerce.number().default(3000),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  APP_BASE_URL: z.string().optional().default(''),
+  RAILWAY_PUBLIC_DOMAIN: z.string().optional().default(''),
+  ENABLE_MOCK_ORDERS: z.string().optional().default('false'),
 });
 
 export type Env = z.infer<typeof envSchema>;
 
 export const env = envSchema.parse(process.env);
+
+/**
+ * 動態取得目前服務的對外 Base URL（優先使用 APP_BASE_URL，次取 Railway 內建的 RAILWAY_PUBLIC_DOMAIN）
+ */
+export function getAppBaseUrl(): string {
+  if (env.APP_BASE_URL && env.APP_BASE_URL.trim()) {
+    return env.APP_BASE_URL.trim().replace(/\/+$/, '');
+  }
+  if (env.RAILWAY_PUBLIC_DOMAIN && env.RAILWAY_PUBLIC_DOMAIN.trim()) {
+    const cleanDomain = env.RAILWAY_PUBLIC_DOMAIN
+      .trim()
+      .replace(/^https?:\/\//, '')
+      .replace(/\/+$/, '');
+    return `https://${cleanDomain}`;
+  }
+  return 'https://flow-taxi-production.up.railway.app';
+}

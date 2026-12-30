@@ -1,6 +1,6 @@
 import { getLineClient } from './line-client.js';
 import { query } from '../db/index.js';
-import { env } from '../config/env.js';
+import { env, getAppBaseUrl } from '../config/env.js';
 import {
   memoryOrders,
   getOrderById,
@@ -58,11 +58,11 @@ export async function broadcastInstantOrderToGroup(
 
   const bidUrl = env.LIFF_ID
     ? `https://liff.line.me/${env.LIFF_ID}/driver/bid?orderId=${order.id}`
-    : `https://flow-taxi-production.up.railway.app/driver/bid?orderId=${order.id}`;
+    : `${getAppBaseUrl()}/driver/bid?orderId=${order.id}`;
 
   const shortTripUrl = env.LIFF_ID
     ? `https://liff.line.me/${env.LIFF_ID}/driver/short-trip?orderId=${order.id}`
-    : `https://flow-taxi-production.up.railway.app/driver/short-trip?orderId=${order.id}`;
+    : `${getAppBaseUrl()}/driver/short-trip?orderId=${order.id}`;
 
   await markReservationBroadcasted(order.id, now);
 
@@ -191,11 +191,11 @@ export async function broadcastReservationOrderToGroup(
 
   const bidUrl = env.LIFF_ID
     ? `https://liff.line.me/${env.LIFF_ID}/driver/bid?orderId=${order.id}`
-    : `https://flow-taxi-production.up.railway.app/driver/bid?orderId=${order.id}`;
+    : `${getAppBaseUrl()}/driver/bid?orderId=${order.id}`;
 
   const shortTripUrl = env.LIFF_ID
     ? `https://liff.line.me/${env.LIFF_ID}/driver/short-trip?orderId=${order.id}`
-    : `https://flow-taxi-production.up.railway.app/driver/short-trip?orderId=${order.id}`;
+    : `${getAppBaseUrl()}/driver/short-trip?orderId=${order.id}`;
 
   await markReservationBroadcasted(order.id, now);
 

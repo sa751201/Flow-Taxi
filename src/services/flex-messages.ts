@@ -1,5 +1,5 @@
 import { messagingApi } from '@line/bot-sdk';
-import { env } from '../config/env.js';
+import { env, getAppBaseUrl } from '../config/env.js';
 import { isDetailedDropoffAddress } from '../db/queries/orders.js';
 
 /**
@@ -916,7 +916,7 @@ export function createGroupOrderWonFlexMessage(params: {
   const defaultCheckUrl = params.orderId
     ? (env.LIFF_ID
         ? `https://liff.line.me/${env.LIFF_ID}/driver/bid?orderId=${params.orderId}&mode=check_won`
-        : `https://flow-taxi-production.up.railway.app/driver/bid?orderId=${params.orderId}&mode=check_won`)
+        : `${getAppBaseUrl()}/driver/bid?orderId=${params.orderId}&mode=check_won`)
     : undefined;
   const buttonUri = params.checkUrl || defaultCheckUrl || oaUrl;
   const showReservationAck = Boolean(params.isReservation && params.orderId);
@@ -1958,7 +1958,7 @@ export function createDriverBoardedFareConfirmFlexMessage(params: {
     params.adjustFareUrl ||
     (env.LIFF_ID
       ? `https://liff.line.me/${env.LIFF_ID}/driver/adjust-fare?orderId=${params.orderId}`
-      : `https://flow-taxi-production.up.railway.app/driver/adjust-fare?orderId=${params.orderId}`);
+      : `${getAppBaseUrl()}/driver/adjust-fare?orderId=${params.orderId}`);
 
   const hasPrecalculatedFare = Boolean(
     isDetailedDropoffAddress(params.dropoffAddress) &&

@@ -2,6 +2,7 @@
 let orderId = null;
 let currentUserId = null;
 let orderData = null;
+let currentOaUrl = 'https://line.me/R/ti/p/@688muuaw';
 
 async function initShortTripLiff() {
   const urlParams = new URLSearchParams(window.location.search);
@@ -16,6 +17,9 @@ async function initShortTripLiff() {
     const configRes = await fetch('/api/config');
     const config = await configRes.json();
     const liffId = config.liffId;
+    if (config.oaUrl) {
+      currentOaUrl = config.oaUrl;
+    }
 
     const cachedId = localStorage.getItem('flow_taxi_driver_id');
     const webDriverId = cachedId && cachedId !== 'driver_guest' ? cachedId : null;
@@ -132,7 +136,7 @@ function closeLiffWindow() {
   } catch (e) {}
   window.close();
   setTimeout(() => {
-    window.location.href = 'https://line.me/R/ti/p/@688muuaw';
+    window.location.href = currentOaUrl;
   }, 200);
 }
 window.closeLiffWindow = closeLiffWindow;

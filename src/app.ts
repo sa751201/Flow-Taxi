@@ -1,5 +1,5 @@
 import express from 'express';
-import { env } from './config/env.js';
+import { env, getAppBaseUrl } from './config/env.js';
 import { DispatchEngine } from './services/dispatch-engine.js';
 import {
   getOrderById,
@@ -204,7 +204,7 @@ export const dispatchEngine = new DispatchEngine({
             try {
               const checkWonUrl = env.LIFF_ID
                 ? `https://liff.line.me/${env.LIFF_ID}/driver/bid?orderId=${order.id}&mode=check_won`
-                : `https://flow-taxi-production.up.railway.app/driver/bid?orderId=${order.id}&mode=check_won`;
+                : `${getAppBaseUrl()}/driver/bid?orderId=${order.id}&mode=check_won`;
 
               const groupWonFlex = createGroupOrderWonFlexMessage({
                 driverName,
@@ -1484,7 +1484,10 @@ if (process.env.NODE_ENV !== 'test') {
   loadSilentRulesFromExcel();
   initDailyReportScheduler();
   startReservationReminderWorker();
-  startMockOrdersScheduler();
+  // 僅在明確開啟 ENABLE_MOCK_ORDERS=true 時才於開機自動注入模擬測試單，確保正式站乾淨無假單
+  if (env.ENABLE_MOCK_ORDERS.toLowerCase() === 'true') {
+    startMockOrdersScheduler();
+  }
 
   app.listen(env.PORT, () => {
     console.log(`[Server] Taxi dispatch system listening on port ${env.PORT}`);

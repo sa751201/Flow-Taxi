@@ -1,6 +1,6 @@
 import { query } from '../db/index.js';
 import { memoryOrders, Order } from '../db/queries/orders.js';
-import { env } from '../config/env.js';
+import { env, getAppBaseUrl } from '../config/env.js';
 import { getLineClient } from './line-client.js';
 import { createGroupDispatchOrderFlexMessage, createGroupOrderCancelledFlexMessage } from './flex-messages.js';
 import { parseCustomerOrderMessage } from './order-parser.js';
@@ -426,7 +426,7 @@ export async function simulateThreeInstantOrders(pushToLine: boolean = true): Pr
         const flexMessages = instantDefs.map((ord) => {
           const bidUrl = env.LIFF_ID
             ? `https://liff.line.me/${env.LIFF_ID}/driver/bid?orderId=${ord.id}`
-            : `https://flow-taxi-production.up.railway.app/driver/bid?orderId=${ord.id}`;
+            : `${getAppBaseUrl()}/driver/bid?orderId=${ord.id}`;
           return createGroupDispatchOrderFlexMessage({
             orderId: ord.id,
             pickupAddress: ord.pickup_address,
@@ -643,7 +643,7 @@ export async function simulateTestMixOrders(pushToLine: boolean = true): Promise
         const flexMessages = mixDefs.map((ord) => {
           const bidUrl = env.LIFF_ID
             ? `https://liff.line.me/${env.LIFF_ID}/driver/bid?orderId=${ord.id}`
-            : `https://flow-taxi-production.up.railway.app/driver/bid?orderId=${ord.id}`;
+            : `${getAppBaseUrl()}/driver/bid?orderId=${ord.id}`;
           return createGroupDispatchOrderFlexMessage({
             orderId: ord.id,
             pickupAddress: ord.pickup_address,
@@ -857,7 +857,7 @@ export async function simulateThreeReservationOrders(pushToLine: boolean = true)
         const flexMessages = resDefs.map((ord) => {
           const bidUrl = env.LIFF_ID
             ? `https://liff.line.me/${env.LIFF_ID}/driver/bid?orderId=${ord.id}`
-            : `https://flow-taxi-production.up.railway.app/driver/bid?orderId=${ord.id}`;
+            : `${getAppBaseUrl()}/driver/bid?orderId=${ord.id}`;
           return createGroupDispatchOrderFlexMessage({
             orderId: ord.id,
             pickupAddress: ord.pickup_address,
@@ -1086,7 +1086,7 @@ export async function simulateInstantTestPair(options?: {
     const shortId = scenarioOrderId.slice(-4);
     const bidUrl = env.LIFF_ID
       ? `https://liff.line.me/${env.LIFF_ID}/driver/bid?orderId=${scenarioOrderId}`
-      : `https://flow-taxi-production.up.railway.app/driver/bid?orderId=${scenarioOrderId}`;
+      : `${getAppBaseUrl()}/driver/bid?orderId=${scenarioOrderId}`;
 
     // T+20s：模擬客人第 1 次催單加急
     setTimeout(async () => {

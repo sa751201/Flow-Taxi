@@ -1,5 +1,5 @@
 import { getLineClient } from './line-client.js';
-import { env } from '../config/env.js';
+import { env, getAppBaseUrl } from '../config/env.js';
 import { getDriverById } from '../db/queries/drivers.js';
 
 /**
@@ -103,7 +103,7 @@ export async function getUserRichMenuId(userId: string): Promise<string | null> 
  * 左側 2/3 (0 ~ 1667): 「開啟接單程式」按鈕，連結至 Driver App
  * 右側 1/3 (1667 ~ 2500): 暫時不設定 action
  */
-export function getDriverRichMenuTemplate(appUrl: string = 'https://flow-taxi-production.up.railway.app/driver/app') {
+export function getDriverRichMenuTemplate(appUrl: string = `${getAppBaseUrl()}/driver/app`) {
   return {
     size: {
       width: 2500,
