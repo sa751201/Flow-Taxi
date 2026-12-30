@@ -15,6 +15,7 @@ import {
   createDriverShortTripPendingFlexMessage,
   createAdminShortTripVerifyFlexMessage,
   createPassengerArrivalReplyFlexMessage,
+  createPassengerDriverCancelledFlexMessage,
   buildDispatchCopyText,
 } from '../../src/services/flex-messages.js';
 import {
@@ -210,6 +211,26 @@ describe('createGroupDispatchOrderFlexMessage', () => {
     const btns = bubble.body.contents.filter((c: any) => c.type === 'button');
     expect(btns[0].action.label).toBe('⚡ 立刻接單');
     expect(btns[0].action.uri).toBe('https://example.com/bid');
+  });
+
+  it('司機取消通知 Flex Message 應呈現補償說明（條件待訂）與以相同條件重新叫車按鈕', () => {
+    const flex = createPassengerDriverCancelledFlexMessage({
+      orderId: 'ord-cancel-9876',
+      pickupAddress: '台北101',
+      dropoffAddress: '台北車站',
+      passengerCount: 2,
+    });
+
+    expect(flex.type).toBe('flex');
+    expect(flex.altText).toContain('#9876');
+    const json = JSON.stringify(flex.contents);
+    expect(json).toContain('司機臨時取消通知');
+    expect(json).toContain('台北101');
+    expect(json).toContain('台北車站');
+    expect(json).toContain('條件待訂');
+    expect(json).toContain('是否要以相同條件為您立即重新叫車');
+    expect(json).toContain('action=rebook_cancelled_order&orderId=ord-cancel-9876');
+    expect(json).toContain('action=dismiss_rebook&orderId=ord-cancel-9876');
   });
 });
 

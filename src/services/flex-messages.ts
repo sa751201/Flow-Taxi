@@ -2722,6 +2722,262 @@ export function createPassengerArrivalReplyFlexMessage(params: {
   };
 }
 
+/**
+ * 司機於媒合成功後主動取消訂單時，推送給乘客端 1:1 OA 的取消通知 Flex Message：
+ * - 告知司機取消並致歉
+ * - 呈現補償說明（條件待訂）
+ * - 提供「以相同條件重新叫車」與「暫時不用」互動按鈕
+ */
+export function createPassengerDriverCancelledFlexMessage(params: {
+  orderId: string;
+  pickupAddress: string;
+  dropoffAddress?: string | null;
+  passengerCount?: number;
+  scheduledTimeText?: string | null;
+  isReservation?: boolean;
+  compensationText?: string;
+}): messagingApi.FlexMessage {
+  const shortId = params.orderId.slice(-4);
+  const dropoffText =
+    params.dropoffAddress && params.dropoffAddress.trim()
+      ? params.dropoffAddress.trim()
+      : '上車後告知';
+  const compensationNote =
+    params.compensationText ||
+    '系統已為您登記本次取消補償資格（補償方案與使用條件待訂）。';
+
+  const detailContents: messagingApi.FlexComponent[] = [
+    {
+      type: 'box',
+      layout: 'horizontal',
+      spacing: 'sm',
+      alignItems: 'flex-start',
+      contents: [
+        {
+          type: 'text',
+          text: '上車',
+          color: '#16a34a',
+          weight: 'bold',
+          size: 'sm',
+          flex: 2,
+        },
+        {
+          type: 'text',
+          text: params.pickupAddress || '未提供',
+          color: '#0f172a',
+          weight: 'bold',
+          size: 'sm',
+          flex: 8,
+          wrap: true,
+        },
+      ],
+    },
+    {
+      type: 'box',
+      layout: 'horizontal',
+      spacing: 'sm',
+      alignItems: 'flex-start',
+      contents: [
+        {
+          type: 'text',
+          text: '下車',
+          color: '#64748b',
+          weight: 'bold',
+          size: 'sm',
+          flex: 2,
+        },
+        {
+          type: 'text',
+          text: dropoffText,
+          color: '#334155',
+          size: 'sm',
+          flex: 8,
+          wrap: true,
+        },
+      ],
+    },
+  ];
+
+  if (params.isReservation && params.scheduledTimeText) {
+    detailContents.push({
+      type: 'box',
+      layout: 'horizontal',
+      spacing: 'sm',
+      contents: [
+        {
+          type: 'text',
+          text: '時間',
+          color: '#d97706',
+          weight: 'bold',
+          size: 'sm',
+          flex: 2,
+        },
+        {
+          type: 'text',
+          text: params.scheduledTimeText,
+          color: '#92400e',
+          weight: 'bold',
+          size: 'sm',
+          flex: 8,
+          wrap: true,
+        },
+      ],
+    });
+  }
+
+  if (params.passengerCount && params.passengerCount > 1) {
+    detailContents.push({
+      type: 'box',
+      layout: 'horizontal',
+      spacing: 'sm',
+      contents: [
+        {
+          type: 'text',
+          text: '人數',
+          color: '#64748b',
+          weight: 'bold',
+          size: 'sm',
+          flex: 2,
+        },
+        {
+          type: 'text',
+          text: `${params.passengerCount} 人`,
+          color: '#334155',
+          size: 'sm',
+          flex: 8,
+        },
+      ],
+    });
+  }
+
+  const container: messagingApi.FlexBubble = {
+    type: 'bubble',
+    size: 'mega',
+    header: {
+      type: 'box',
+      layout: 'vertical',
+      backgroundColor: '#1f1618',
+      paddingAll: '18px',
+      spacing: 'xs',
+      contents: [
+        {
+          type: 'text',
+          text: '⚠️ 司機臨時取消通知',
+          color: '#fda4af',
+          weight: 'bold',
+          size: 'lg',
+        },
+        {
+          type: 'text',
+          text: `很抱歉造成您的不便！原司機因故取消訂單 #${shortId}。`,
+          color: '#e4e4e7',
+          size: 'xs',
+          wrap: true,
+        },
+      ],
+    },
+    body: {
+      type: 'box',
+      layout: 'vertical',
+      backgroundColor: '#ffffff',
+      paddingAll: '18px',
+      spacing: 'md',
+      contents: [
+        // 原訂單條件摘要
+        {
+          type: 'box',
+          layout: 'vertical',
+          backgroundColor: '#f8fafc',
+          borderColor: '#e2e8f0',
+          borderWidth: '1px',
+          cornerRadius: '12px',
+          paddingAll: '12px',
+          spacing: 'sm',
+          contents: detailContents,
+        },
+        // 補償說明區塊（條件待訂）
+        {
+          type: 'box',
+          layout: 'vertical',
+          backgroundColor: '#fffbeb',
+          borderColor: '#fcd34d',
+          borderWidth: '1px',
+          cornerRadius: '12px',
+          paddingAll: '12px',
+          spacing: 'xs',
+          contents: [
+            {
+              type: 'text',
+              text: '🎁 致歉補償說明',
+              color: '#92400e',
+              weight: 'bold',
+              size: 'sm',
+            },
+            {
+              type: 'text',
+              text: compensationNote,
+              color: '#78350f',
+              size: 'xs',
+              wrap: true,
+            },
+          ],
+        },
+        // 詢問是否重新叫車
+        {
+          type: 'text',
+          text: '是否要以相同條件為您立即重新叫車？',
+          color: '#0f172a',
+          weight: 'bold',
+          size: 'md',
+          align: 'center',
+          wrap: true,
+          margin: 'sm',
+        },
+      ],
+    },
+    footer: {
+      type: 'box',
+      layout: 'vertical',
+      backgroundColor: '#ffffff',
+      paddingAll: '16px',
+      paddingTop: '4px',
+      spacing: 'sm',
+      contents: [
+        {
+          type: 'button',
+          style: 'primary',
+          color: '#16a34a',
+          height: 'md',
+          action: {
+            type: 'postback',
+            label: '🚕 以相同條件重新叫車',
+            data: `action=rebook_cancelled_order&orderId=${encodeURIComponent(params.orderId)}`,
+            displayText: '以相同條件重新叫車',
+          },
+        },
+        {
+          type: 'button',
+          style: 'secondary',
+          color: '#f1f5f9',
+          height: 'sm',
+          action: {
+            type: 'postback',
+            label: '暫時不用',
+            data: `action=dismiss_rebook&orderId=${encodeURIComponent(params.orderId)}`,
+            displayText: '暫時不用，謝謝',
+          },
+        },
+      ],
+    },
+  };
+
+  return {
+    type: 'flex',
+    altText: `⚠️ 原司機已取消訂單 #${shortId}（享補償資格），是否以相同條件重新叫車？`,
+    contents: container,
+  };
+}
+
 
 
 

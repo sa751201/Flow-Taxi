@@ -186,6 +186,147 @@ export async function handleLineEvents(events: WebhookEvent[]) {
           continue;
         }
 
+        // 乘客在「司機取消通知」Flex 點擊「以相同條件重新叫車」
+        if (data.startsWith('action=rebook_cancelled_order')) {
+          const params = new URLSearchParams(data);
+          const origOrderId = params.get('orderId') || '';
+          const origOrder = origOrderId ? await getOrderById(origOrderId) : undefined;
+
+          if (!origOrder) {
+            await lineClient.replyMessage({
+              replyToken,
+              messages: [
+                {
+                  type: 'text',
+                  text: '⚠️ 找不到原訂單資料，請直接輸入您的上車與下車地點，我們立即為您重新叫車！🚕',
+                },
+              ],
+            });
+            continue;
+          }
+
+          const customerId = senderUserId || origOrder.customer_id;
+
+          // 防呆：若乘客剛已重新送出相同上車地點之等待中訂單，避免連點重複建單
+          const existingWaiting = customerId
+            ? (await getActiveOrdersByCustomerId(customerId)).find(
+                (o) =>
+                  ['pending', 'dispatching'].includes(o.status) &&
+                  o.pickup_address === origOrder.pickup_address
+              )
+            : undefined;
+          if (existingWaiting) {
+            await lineClient.replyMessage({
+              replyToken,
+              messages: [
+                {
+                  type: 'text',
+                  text: `🚕 您已重新送出相同條件的叫車訂單（#${existingWaiting.id.slice(-4)}），系統正在優先為您媒合附近司機，請稍候！`,
+                },
+              ],
+            });
+            continue;
+          }
+
+          const cleanedBaseNote = (origOrder.note || '')
+            .replace(/\[司機取消罰款:[^\]]*\]/g, '')
+            .replace(/\[DRIVER_ARRIVED\]/g, '')
+            .replace(/\[REMINDER_SENT\]/g, '')
+            .replace(/\[RESERVATION_BROADCASTED[^\]]*\]/g, '')
+            .replace(/\[AWAITING_DRIVER_ACK[^\]]*\]/g, '')
+            .replace(/\[DRIVER_ACKED[^\]]*\]/g, '')
+            .trim();
+          const rebookNote = `${cleanedBaseNote} [重新叫車補償資格]`.trim();
+          const isRes = isFutureReservation(origOrder);
+          const scheduledTimeText = extractScheduledTimeText(origOrder);
+
+          const newOrder = await createOrder({
+            customer_id: customerId || 'UNKNOWN_CUSTOMER',
+            service_type: origOrder.service_type || 'city',
+            pickup_address: origOrder.pickup_address,
+            pickup_lat: origOrder.pickup_lat ?? undefined,
+            pickup_lng: origOrder.pickup_lng ?? undefined,
+            dropoff_address: origOrder.dropoff_address || undefined,
+            dropoff_lat: origOrder.dropoff_lat ?? undefined,
+            dropoff_lng: origOrder.dropoff_lng ?? undefined,
+            passenger_count: origOrder.passenger_count || 1,
+            scheduled_time: origOrder.scheduled_time || null,
+            region: origOrder.region || null,
+            note: rebookNote,
+            fixed_route: extractFixedRoute(origOrder),
+            distance_km: origOrder.distance_km ?? null,
+            fare: origOrder.fare ?? null,
+          });
+
+          const groupId = env.DRIVER_GROUP_ID;
+          const bidUrl = env.LIFF_ID
+            ? `https://liff.line.me/${env.LIFF_ID}/driver/bid?orderId=${encodeURIComponent(newOrder.id)}`
+            : `${getAppBaseUrl()}/driver/bid?orderId=${encodeURIComponent(newOrder.id)}`;
+          const metadata = extractOrderMetadataFromNote(newOrder.note);
+
+          if (groupId) {
+            try {
+              const dispatchFlex = createGroupDispatchOrderFlexMessage({
+                orderId: newOrder.id,
+                pickupAddress: newOrder.pickup_address,
+                dropoffAddress: newOrder.dropoff_address,
+                passengerCount: newOrder.passenger_count,
+                scheduledTimeText: scheduledTimeText || undefined,
+                isReservation: isRes,
+                isUrgent: !isRes,
+                serviceType: newOrder.service_type,
+                luggage: metadata.luggage,
+                flightNumber: metadata.flightNumber,
+                airportTransferType: metadata.airportTransferType,
+                note: rebookNote,
+                estimatedFare: newOrder.fare ?? undefined,
+                distanceKm: newOrder.distance_km ?? undefined,
+                fixedRoute: extractFixedRoute(newOrder),
+                bidUrl,
+              });
+              await lineClient.pushMessage({
+                to: groupId,
+                messages: [dispatchFlex],
+              });
+            } catch (pushErr: any) {
+              console.warn('[Rebook Cancelled Order] 推播司機群組失敗:', pushErr.message);
+            }
+          }
+
+          if (isRes) {
+            await markReservationBroadcasted(newOrder.id);
+          } else {
+            dispatchEngine.startDispatch(newOrder.id).catch((e: any) => {
+              console.warn('[Rebook Cancelled Order] startDispatch 失敗:', e.message);
+            });
+          }
+
+          await lineClient.replyMessage({
+            replyToken,
+            messages: [
+              {
+                type: 'text',
+                text: `✅【已以相同條件重新叫車】\n\n🟢 上車：${newOrder.pickup_address}\n🔴 下車：${newOrder.dropoff_address || '上車後告知'}${scheduledTimeText ? `\n📅 預約時間：${scheduledTimeText}` : ''}\n🎁 已附帶本次取消補償資格（條件待訂）\n\n系統已為您優先派單至司機群組，媒合成功將立即通知您！🚕`,
+              },
+            ],
+          });
+          continue;
+        }
+
+        // 乘客在「司機取消通知」Flex 點擊「暫時不用」
+        if (data.startsWith('action=dismiss_rebook')) {
+          await lineClient.replyMessage({
+            replyToken,
+            messages: [
+              {
+                type: 'text',
+                text: '好的，已了解！本次取消補償資格已為您保留（方案與條件待訂），之後隨時傳送上車地點即可為您叫車 🚕',
+              },
+            ],
+          });
+          continue;
+        }
+
         // 司機點擊預約單「✅ 我知道了」確認按鈕
         if (data.startsWith('action=ack_reservation')) {
           const params = new URLSearchParams(data);

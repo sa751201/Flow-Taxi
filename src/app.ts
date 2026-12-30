@@ -44,6 +44,7 @@ import {
   createDriverReservationOrderCardFlexMessage,
   createDriverBoardedFareConfirmFlexMessage,
   createGroupOrderCompletedFlexMessage,
+  createPassengerDriverCancelledFlexMessage,
 } from './services/flex-messages.js';
 import { linkDriverRichMenu } from './services/rich-menu.js';
 import { isFutureReservation, isReservationOrder, formatScheduledTime, extractScheduledTimeText } from './services/reservation.js';
@@ -871,17 +872,20 @@ app.post('/api/driver/trip-action', async (req, res) => {
 
       if (canPushToCustomer) {
         try {
+          const cancelledFlex = createPassengerDriverCancelledFlexMessage({
+            orderId: order.id,
+            pickupAddress: order.pickup_address,
+            dropoffAddress: order.dropoff_address,
+            passengerCount: order.passenger_count || 1,
+            scheduledTimeText: extractScheduledTimeText(order) || null,
+            isReservation: isReservationOrder(order),
+          });
           await lineClient.pushMessage({
             to: customerId,
-            messages: [
-              {
-                type: 'text',
-                text: `⚠️ 很抱歉，原接單司機因故臨時取消本趟行程（訂單 #${order.id.slice(-4)}）。如需重新叫車請直接回覆上車地點，造成不便敬請見諒。`,
-              },
-            ],
+            messages: [cancelledFlex],
           });
         } catch (pushErr: any) {
-          console.warn('[Trip Action driver_cancel] 推播乘客取消通知失敗:', pushErr.message);
+          console.warn('[Trip Action driver_cancel] 推播乘客取消通知 Flex 失敗:', pushErr.message);
         }
       }
 
