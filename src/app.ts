@@ -17,6 +17,8 @@ import {
   completeOrderWithFare,
   extractFixedRoute,
   getTodayOrders,
+  hydrateOrdersFromRedisIfNeeded,
+  clearAllPersistedOrders,
 } from './db/queries/orders.js';
 import {
   listRegularCustomers,
@@ -547,7 +549,17 @@ app.delete('/api/admin/landmarks/:name', async (req, res) => {
   }
 });
 
-// 司機網頁版：取得司機所在生活圈內正在派單中的訂單 (預設半徑 50 公里)
+// 管理後台 API：正式上線前一次清空所有測試訂單紀錄（同時清除記憶體與 Redis）
+app.post('/api/admin/orders/clear-all', async (_req, res) => {
+  try {
+    const clearedCount = await clearAllPersistedOrders();
+    res.json({ success: true, clearedCount, message: `已清空 ${clearedCount} 筆訂單紀錄！` });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 司機網頁版：取得司機所在生活圈內正在派單中的訂單 (預設半徑 50 公里，附帶已出價司機清單供顯示「接單中」)
 app.get('/api/dispatch/nearby-orders', async (req, res) => {
   try {
     const lat = Number(req.query.lat);
@@ -559,7 +571,17 @@ app.get('/api/dispatch/nearby-orders', async (req, res) => {
     }
 
     const nearbyOrders = await getNearbyOrders(lat, lng, radiusKm);
-    res.json({ success: true, count: nearbyOrders.length, orders: nearbyOrders });
+    const enriched = await Promise.all(
+      nearbyOrders.map(async (ord) => {
+        const bids = await getBidsByOrderId(ord.id);
+        return {
+          ...ord,
+          bids_count: bids.length,
+          bidded_driver_ids: bids.map((b) => b.driver_id),
+        };
+      })
+    );
+    res.json({ success: true, count: enriched.length, orders: enriched });
   } catch (err: any) {
     console.error('[Nearby Orders API Error]', err);
     res.status(500).json({ error: err.message, orders: [] });
@@ -1768,6 +1790,8 @@ app.post(['/api/mock-orders/cleanup', '/api/admin/mock-orders/cleanup'], async (
 });
 
 if (process.env.NODE_ENV !== 'test') {
+  // 預先從 Redis 還原持久化訂單，確保已完成／進行中紀錄跨重啟不遺失
+  hydrateOrdersFromRedisIfNeeded().catch(() => {});
   // 載入自訂靜默問題清單與啟動定時日報排程器
   loadSilentRulesFromExcel();
   initDailyReportScheduler();

@@ -2,7 +2,7 @@ import { query } from '../index.js';
 import { env } from '../../config/env.js';
 import { DriverCandidate } from '../../types/dispatch.js';
 import { getBidsByOrderId } from './bids.js';
-import { memoryOrders } from './orders.js';
+import { memoryOrders, persistOrderToRedis } from './orders.js';
 
 /**
  * 依據 SPEC 6.2 與 schema.sql (範例 A) 邏輯挑選中單司機：
@@ -103,6 +103,7 @@ export async function atomicallyAssignDriver(
           cached.status = 'accepted';
           cached.driver_id = winnerDriverId;
           cached.accepted_at = new Date();
+          persistOrderToRedis(cached);
         }
         return true;
       }
@@ -135,6 +136,7 @@ export async function atomicallyAssignDriver(
     order.status = 'accepted';
     order.driver_id = winnerDriverId;
     order.accepted_at = new Date();
+    persistOrderToRedis(order);
     return true;
   }
   return false;
@@ -156,7 +158,10 @@ export async function markOrderNoDriver(orderId: string): Promise<boolean> {
       if (typeof res.rowCount === 'number') {
         if (res.rowCount === 1) {
           const cached = memoryOrders.get(orderId);
-          if (cached) cached.status = 'no_driver';
+          if (cached) {
+            cached.status = 'no_driver';
+            persistOrderToRedis(cached);
+          }
           return true;
         }
         const memOrder = memoryOrders.get(orderId);
@@ -179,6 +184,7 @@ export async function markOrderNoDriver(orderId: string): Promise<boolean> {
   const order = memoryOrders.get(orderId);
   if (order && order.status === 'dispatching') {
     order.status = 'no_driver';
+    persistOrderToRedis(order);
     return true;
   }
   return false;

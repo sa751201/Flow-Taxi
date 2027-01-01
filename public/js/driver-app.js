@@ -60,6 +60,75 @@
   let activeTrip = null;
   let tripStage = 'accepted';
   let pollTimer = null;
+  let currentActiveView = 'dashboard';
+  let previousViewBeforeTracking = 'dashboard';
+
+  // 追蹤本司機已送出出價（媒合中）的訂單，避免重複誤按接單
+  const SUBMITTED_BIDS_STORAGE_KEY = 'flow_taxi_submitted_bids';
+  const SUBMITTED_BID_TTL_MS = 10 * 60 * 1000;
+
+  function readSubmittedBidsMap() {
+    try {
+      const raw = localStorage.getItem(SUBMITTED_BIDS_STORAGE_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return {};
+      const now = Date.now();
+      let changed = false;
+      for (const [k, ts] of Object.entries(parsed)) {
+        if (typeof ts !== 'number' || now - ts > SUBMITTED_BID_TTL_MS) {
+          delete parsed[k];
+          changed = true;
+        }
+      }
+      if (changed) {
+        localStorage.setItem(SUBMITTED_BIDS_STORAGE_KEY, JSON.stringify(parsed));
+      }
+      return parsed;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function markOrderAsSubmittedBid(orderId) {
+    if (!orderId) return;
+    try {
+      const map = readSubmittedBidsMap();
+      map[orderId] = Date.now();
+      localStorage.setItem(SUBMITTED_BIDS_STORAGE_KEY, JSON.stringify(map));
+    } catch (_) {}
+  }
+
+  function unmarkOrderAsSubmittedBid(orderId) {
+    if (!orderId) return;
+    try {
+      const map = readSubmittedBidsMap();
+      if (orderId in map) {
+        delete map[orderId];
+        localStorage.setItem(SUBMITTED_BIDS_STORAGE_KEY, JSON.stringify(map));
+      }
+    } catch (_) {}
+  }
+
+  function isOrderBiddingByCurrentDriver(ord) {
+    if (!ord || !ord.id) return false;
+    const localBids = readSubmittedBidsMap();
+    if (localBids[ord.id]) return true;
+
+    if (Array.isArray(ord.bidded_driver_ids) && ord.bidded_driver_ids.length > 0) {
+      const myIds = new Set(
+        [
+          currentDriver.userId,
+          currentDriver.plateNumber,
+          localStorage.getItem('flow_taxi_driver_id'),
+        ].filter((v) => v && v !== 'driver_guest' && v !== '點此驗證車牌')
+      );
+      if (ord.bidded_driver_ids.some((id) => myIds.has(id))) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   // 統一保留清晰大字版樣式 (緩解長時間駕駛視覺疲勞 - Pilo 配色規範)
   const largeCardStyle = {
@@ -746,8 +815,10 @@
     openOrders.forEach(ord => {
       const lat = ord.pickup_lat || (currentGps.lat + (Math.random() - 0.5) * 0.015);
       const lng = ord.pickup_lng || (currentGps.lng + (Math.random() - 0.5) * 0.015);
+      const isBidding = isOrderBiddingByCurrentDriver(ord);
       const isAirport = ord.service_type === 'airport' || Boolean(ord.note && ord.note.includes('機場'));
-      const accentColor = isAirport ? '#fbbf24' : '#C7FF2E';
+      const accentColor = isBidding ? '#fbbf24' : (isAirport ? '#fbbf24' : '#C7FF2E');
+      const pinText = isBidding ? '接單中' : '搶單';
       const distKm = ord.distance_to_driver_km != null ? Number(ord.distance_to_driver_km) : (ord.distance_km != null ? Number(ord.distance_km) : null);
       const distText = distKm != null && !isNaN(distKm)
         ? (distKm < 1 ? `距離我 ${Math.round(distKm * 1000)} 公尺` : `距離我 ${distKm.toFixed(1)} 公里`)
@@ -761,7 +832,7 @@
             <span style="position:absolute; left:0; top:0; transform:translate(-50%,-50%); width:26px; height:26px; border-radius:9999px; background:${accentColor}; opacity:0.45;" class="animate-ping"></span>
             <span style="position:absolute; left:0; top:0; transform:translate(-50%,-50%); width:12px; height:12px; border-radius:9999px; background:${accentColor}; border:2.5px solid #0F0F0F; box-shadow:0 2px 6px rgba(0,0,0,0.45);"></span>
 
-            <!-- 大型醒目乘客搶單氣泡標記（移除金額，只留純淨搶單） -->
+            <!-- 大型醒目乘客搶單氣泡標記（移除金額，已出價顯示「接單中」） -->
             <div style="position:absolute; left:0; bottom:10px; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; pointer-events:auto;" class="cursor-pointer group">
               <div style="background:#0F0F0F; border:2.5px solid ${accentColor}; box-shadow:0 8px 22px rgba(0,0,0,0.5), 0 0 0 2px rgba(15,15,15,0.25); border-radius:9999px; padding:5px 14px 5px 6px; display:flex; align-items:center; gap:8px; white-space:nowrap;" class="transform group-hover:scale-105 transition">
                 <!-- 乘客招手 Icon 圓形徽章 -->
@@ -771,7 +842,7 @@
                     <path d="M18.5 8.5c-.6-.4-1.4-.2-1.8.4l-1.9 2.9H9.5C7.6 11.8 6 13.4 6 15.3V21h2.5v-5.2c0-.5.4-.8.8-.8h1.2V21h3v-6h1.3c.6 0 1.2-.3 1.5-.8l2.6-3.9c.4-.6.2-1.4-.4-1.8z"/>
                   </svg>
                 </div>
-                <span style="color:#FFFFFF; font-size:15px; font-weight:900; letter-spacing:0.04em; line-height:1;">搶單</span>
+                <span style="color:${isBidding ? '#fde68a' : '#FFFFFF'}; font-size:15px; font-weight:900; letter-spacing:0.04em; line-height:1;">${pinText}</span>
               </div>
               <!-- 底部指向尖角 -->
               <div style="width:0; height:0; border-left:8px solid transparent; border-right:8px solid transparent; border-top:9px solid ${accentColor}; margin-top:-1px; filter:drop-shadow(0 3px 3px rgba(0,0,0,0.3));"></div>
@@ -783,6 +854,10 @@
       });
 
       const marker = L.marker([lat, lng], { icon: orderIcon, zIndexOffset: 500 }).addTo(radarMap);
+      const popupActionHtml = isBidding
+        ? `<button type="button" disabled class="map-order-popup-btn py-3 px-4 bg-amber-500/20 border-2 border-amber-400/60 text-amber-300 rounded-2xl text-base font-black text-center cursor-not-allowed tracking-wide">⏳ 接單中（媒合中）</button>`
+        : `<a href="/driver/bid?orderId=${encodeURIComponent(ord.id)}&source=web"
+             class="map-order-popup-btn py-3 px-4 bg-[#16a34a] hover:bg-[#15803d] active:scale-95 text-white rounded-2xl text-base font-black text-center shadow-lg transition tracking-wide">立刻搶單</a>`;
       marker.bindPopup(`
         <div class="w-[248px] max-w-full box-border space-y-3">
           <div class="space-y-2 pr-4">
@@ -798,8 +873,7 @@
             </div>
           </div>
           <p class="text-sm font-extrabold text-[#C7FF2E] pt-1 border-t border-[#2A2A34]">${distText}</p>
-          <a href="/driver/bid?orderId=${encodeURIComponent(ord.id)}&source=web"
-             class="map-order-popup-btn py-3 px-4 bg-[#16a34a] hover:bg-[#15803d] active:scale-95 text-white rounded-2xl text-base font-black text-center shadow-lg transition tracking-wide">立刻搶單</a>
+          ${popupActionHtml}
         </div>
       `, { offset: [0, -54], minWidth: 260, maxWidth: 290 });
 
@@ -919,7 +993,18 @@
     }
 
     if (openGmapsBtn) {
-      openGmapsBtn.onclick = openExternalGoogleMapsForActiveTrip;
+      openGmapsBtn.onclick = (e) => {
+        if (e) e.stopPropagation();
+        openExternalGoogleMapsForActiveTrip();
+      };
+    }
+
+    if (activeBar) {
+      activeBar.onclick = (e) => {
+        if (e.target && e.target.closest('button, a')) return;
+        triggerHaptic('light');
+        handleFullScreenNav();
+      };
     }
   }
 
@@ -990,6 +1075,10 @@
     });
 
     radarActiveDestMarker = L.marker([destLat, destLng], { icon: destIcon, zIndexOffset: 900 }).addTo(radarMap);
+    radarActiveDestMarker.on('click', () => {
+      triggerHaptic('light');
+      handleFullScreenNav();
+    });
 
     const routeRes = await fetchDrivingRoute(currentGps.lat, currentGps.lng, destLat, destLng);
     let coords = [
@@ -1600,7 +1689,7 @@
       currentDistanceFilter,
       currentOrderSort,
       driverHomeLocation ? `${driverHomeLocation.lat},${driverHomeLocation.lng}` : '',
-      filtered.map((o) => `${o.id}:${o.status}:${o.fare || ''}:${freshPopOrderIds.has(o.id) ? '1' : '0'}`).join('|'),
+      filtered.map((o) => `${o.id}:${o.status}:${o.fare || ''}:${freshPopOrderIds.has(o.id) ? '1' : '0'}:${isOrderBiddingByCurrentDriver(o) ? 'B' : '0'}`).join('|'),
     ].join('::');
     if (renderKey === lastOrdersRenderKey && container && container.children.length > 0) {
       return;
@@ -1723,6 +1812,7 @@
 
         // 接單出價連結 (接單前無需導航按鈕，接到單後才需導航)
         const bidUrl = `/driver/bid?orderId=${encodeURIComponent(ord.id)}&source=web`;
+        const isBidding = isOrderBiddingByCurrentDriver(ord);
 
         // 新出現的訂單套用明顯 Pop-up 彈出效果；初次載入套用交錯進場，既有訂單輪詢更新不重複抖動
         const isFreshPop = freshPopOrderIds.has(ord.id);
@@ -1730,16 +1820,22 @@
         const animStyle = isFreshPop ? '' : '';
 
         return `
-          <div class="rounded-3xl bg-[#141416] text-white ${activeSizeStyle.cardPadding} shadow-2xl border border-[#26262b] hover:border-[#383842] ${animClass} flex gap-3 items-stretch transition overflow-hidden" ${animStyle}>
+          <div class="rounded-3xl bg-[#141416] text-white ${activeSizeStyle.cardPadding} shadow-2xl border ${isBidding ? 'border-amber-400/55 bg-[#191612]' : 'border-[#26262b] hover:border-[#383842]'} ${animClass} flex gap-3 items-stretch transition overflow-hidden" ${animStyle}>
             <!-- 左側主要資訊區 (~75%) -->
             <div class="min-w-0 flex-1 flex flex-col justify-between space-y-2">
               <div class="space-y-2">
-                <!-- 標籤列：類別膠囊 + 預約時間 (若有) + 乘客數 (非必填，若有才顯示) -->
+                <!-- 標籤列：類別膠囊 + 接單中狀態 (若有) + 預約時間 (若有) + 乘客數 (非必填，若有才顯示) -->
                 <div class="flex items-center gap-1.5 flex-wrap">
                   <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full ${tagPillClass} text-xs font-black tracking-wide">
                     <span class="w-1.5 h-1.5 rounded-full ${tagDotClass}"></span>
                     <span>${tagText}</span>
                   </span>
+                  ${isBidding ? `
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400/15 text-amber-300 border border-amber-400/45 text-xs font-black tracking-wide">
+                      <span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping"></span>
+                      <span>接單中・媒合中</span>
+                    </span>
+                  ` : ''}
                   ${scheduledTimeLabel ? `
                     <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#1F1F26] border border-[#32323E] text-white text-xs font-black tracking-wide">
                       <span class="text-neutral-400">🕒</span>
@@ -1808,13 +1904,22 @@
               </div>
             </div>
 
-            <!-- 右側接單主操作按鈕 -->
+            <!-- 右側接單主操作按鈕（若已送出出價則鎖定為「接單中」防誤按） -->
             <div class="w-20 sm:w-24 shrink-0 flex items-stretch">
-              <a href="${bidUrl}"
-                 class="w-full rounded-2xl bg-[#C7FF2E] hover:bg-[#bbf022] text-[#0F0F0F] font-black flex flex-col items-center justify-center ${activeSizeStyle.btnBidClass} btn-spring shadow-lg shadow-[#C7FF2E]/25 transition tracking-wider"
-                 onclick="window.__triggerHaptic && window.__triggerHaptic('medium')">
-                <span class="text-base sm:text-lg font-black leading-tight">接單</span>
-              </a>
+              ${isBidding ? `
+                <button type="button" disabled aria-disabled="true"
+                  class="w-full rounded-2xl bg-amber-500/20 border-2 border-amber-400/60 text-amber-300 font-black flex flex-col items-center justify-center gap-1 ${activeSizeStyle.btnBidClass} cursor-not-allowed select-none tracking-wider">
+                  <span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
+                  <span class="text-sm sm:text-base font-black leading-tight">接單中</span>
+                  <span class="text-[11px] font-bold text-amber-200/80 leading-none">媒合中</span>
+                </button>
+              ` : `
+                <a href="${bidUrl}"
+                   class="w-full rounded-2xl bg-[#C7FF2E] hover:bg-[#bbf022] text-[#0F0F0F] font-black flex flex-col items-center justify-center ${activeSizeStyle.btnBidClass} btn-spring shadow-lg shadow-[#C7FF2E]/25 transition tracking-wider"
+                   onclick="window.__triggerHaptic && window.__triggerHaptic('medium')">
+                  <span class="text-base sm:text-lg font-black leading-tight">接單</span>
+                </a>
+              `}
             </div>
           </div>
         `;
@@ -1878,6 +1983,7 @@
 
       if (data.hasActiveTrip && data.order) {
         activeTrip = data.order;
+        unmarkOrderAsSubmittedBid(activeTrip.id);
         // 優先尊重後端或本地暫存之 arrived 狀態
         const localStage = localStorage.getItem(`active_trip_stage_${activeTrip.id}`);
         if (localStage && activeTrip.status === 'accepted') {
@@ -2072,6 +2178,12 @@
       return;
     }
 
+    // 進入追蹤畫面前記錄來源頁籤並同步最新階段（確保已到點／客上狀態一致）
+    if (currentActiveView && currentActiveView !== 'tracking') {
+      previousViewBeforeTracking = currentActiveView;
+    }
+    tripStage = activeTrip.status || tripStage || 'accepted';
+
     const isPickedUp = (tripStage === 'picked_up');
     if (!isPickedUp) {
       // 1. 一開始接單時（或已到點等待乘客時）：點擊進入地圖，導航至上車地點
@@ -2232,6 +2344,14 @@
     if (cancelOrderBtn) {
       cancelOrderBtn.onclick = () => openDriverCancelOrderModal(order);
     }
+
+    // 點擊進行中任務卡片本身（排除內部按鈕與未填下車輸入區），直接進入 Tracking Trip 全螢幕追蹤模式
+    card.onclick = (e) => {
+      if (e.target && e.target.closest('button, a, input, select, textarea')) return;
+      if (isDropoffMissing(order.dropoff_address) && e.target && e.target.closest('#active-card-dropoff')) return;
+      triggerHaptic('light');
+      handleFullScreenNav();
+    };
   }
 
   let pendingCancelOrder = null;
@@ -2313,6 +2433,7 @@
 
   function renderActiveTripUi(order) {
     if (!order) return;
+    tripStage = order.status || tripStage || 'accepted';
     const pickupEl = document.getElementById('trip-pickup-addr');
     const dropoffEl = document.getElementById('trip-dropoff-addr');
     const extNavBtn = document.getElementById('btn-trip-ext-nav');
@@ -2628,6 +2749,11 @@
   }
 
   function switchView(viewName) {
+    if (viewName === 'tracking' && currentActiveView && currentActiveView !== 'tracking') {
+      previousViewBeforeTracking = currentActiveView;
+    }
+    currentActiveView = viewName;
+
     const viewDashboard = document.getElementById('view-dashboard');
     const viewMap = document.getElementById('view-map');
     const viewTracking = document.getElementById('view-tracking');
@@ -3691,7 +3817,10 @@
     });
     document.getElementById('btn-tracking-back')?.addEventListener('click', () => {
       triggerHaptic('light');
-      switchView('dashboard');
+      const targetBack = (previousViewBeforeTracking && previousViewBeforeTracking !== 'tracking')
+        ? previousViewBeforeTracking
+        : 'dashboard';
+      switchView(targetBack);
     });
     document.getElementById('btn-switch-to-tracking')?.addEventListener('click', () => {
       triggerHaptic('medium');
@@ -3938,6 +4067,11 @@
     const params = new URLSearchParams(window.location.search);
     const submittedOrder = params.get('submittedOrder');
     if (submittedOrder) {
+      markOrderAsSubmittedBid(submittedOrder);
+      try {
+        const cleanUrl = `${window.location.pathname}${window.location.hash || ''}`;
+        window.history.replaceState({}, '', cleanUrl);
+      } catch (_) {}
       alert(`已成功送出接單出價！\n系統正進行 30 秒媒合評選，請留意即時推播結果！`);
       fetchNearbyOrders();
       fetchActiveTrip();

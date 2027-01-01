@@ -1,3 +1,4 @@
+import IORedis from 'ioredis';
 import { query } from '../index.js';
 import { env } from '../../config/env.js';
 import type { Order, OrderStatus } from '../../types/dispatch.js';
@@ -31,8 +32,111 @@ export interface CreateOrderParams {
 
 export { Order, OrderStatus };
 
-// 記憶體備援快取 (保障在 PostgreSQL 斷線或未設定 DATABASE_URL 時派單不中斷)
+// 記憶體備援快取 + Redis 持久化（確保部署與重啟時進行中與已完結訂單都不遺失）
 export const memoryOrders = new Map<string, Order>();
+
+const REDIS_ORDERS_HASH_KEY = 'orders:v1';
+let ordersRedisClient: any = null;
+let ordersRedisHydrated = false;
+let ordersHydratePromise: Promise<void> | null = null;
+
+function getOrdersRedisClient() {
+  if (env.NODE_ENV === 'test' || !env.REDIS_URL || env.REDIS_URL.includes('localhost')) {
+    return null;
+  }
+  if (!ordersRedisClient) {
+    const Redis = (IORedis as any).default || IORedis;
+    ordersRedisClient = new Redis(env.REDIS_URL, {
+      maxRetriesPerRequest: 1,
+      commandTimeout: 800,
+      connectTimeout: 1000,
+      lazyConnect: false,
+    });
+    ordersRedisClient.on('error', (err: any) => {
+      console.warn('[Orders Redis] Redis 連線異常:', err.message);
+    });
+  }
+  return ordersRedisClient;
+}
+
+function reviveOrderDates(raw: any): Order {
+  const toDate = (v: any) => (v ? new Date(v) : null);
+  return {
+    ...raw,
+    created_at: raw.created_at ? new Date(raw.created_at) : new Date(),
+    scheduled_time: toDate(raw.scheduled_time),
+    dispatched_at: toDate(raw.dispatched_at),
+    accepted_at: toDate(raw.accepted_at),
+    picked_up_at: toDate(raw.picked_up_at),
+    completed_at: toDate(raw.completed_at),
+    cancelled_at: toDate(raw.cancelled_at),
+  };
+}
+
+export async function hydrateOrdersFromRedisIfNeeded(): Promise<void> {
+  if (ordersRedisHydrated) return;
+  if (ordersHydratePromise) return ordersHydratePromise;
+
+  const client = getOrdersRedisClient();
+  if (!client) {
+    ordersRedisHydrated = true;
+    return;
+  }
+
+  ordersHydratePromise = (async () => {
+    try {
+      const all = await client.hgetall(REDIS_ORDERS_HASH_KEY);
+      if (all && typeof all === 'object') {
+        let loaded = 0;
+        for (const [id, rawJson] of Object.entries(all)) {
+          try {
+            if (!memoryOrders.has(id)) {
+              const parsed = reviveOrderDates(JSON.parse(String(rawJson)));
+              if (parsed?.id) {
+                memoryOrders.set(parsed.id, parsed);
+                loaded++;
+              }
+            }
+          } catch {
+            // ignore malformed entry
+          }
+        }
+        if (loaded > 0) {
+          console.log(`[Orders Redis] ✅ 已從 Redis 還原 ${loaded} 筆訂單紀錄（含進行中與已完結）`);
+        }
+      }
+      ordersRedisHydrated = true;
+    } catch (err: any) {
+      console.warn('[Orders Redis] 還原訂單紀錄失敗:', err.message);
+      ordersHydratePromise = null;
+    }
+  })();
+
+  return ordersHydratePromise;
+}
+
+export function persistOrderToRedis(order?: Order | null): void {
+  if (!order || !order.id) return;
+  const client = getOrdersRedisClient();
+  if (!client) return;
+  client.hset(REDIS_ORDERS_HASH_KEY, order.id, JSON.stringify(order)).catch((err: any) => {
+    console.warn(`[Orders Redis] 寫入訂單 ${order.id} 失敗:`, err.message);
+  });
+}
+
+export async function clearAllPersistedOrders(): Promise<number> {
+  const count = memoryOrders.size;
+  memoryOrders.clear();
+  const client = getOrdersRedisClient();
+  if (client) {
+    try {
+      await client.del(REDIS_ORDERS_HASH_KEY);
+    } catch (err: any) {
+      console.warn('[Orders Redis] 清除訂單紀錄失敗:', err.message);
+    }
+  }
+  return count;
+}
 
 export function extractFixedRoute(order?: { fixed_route?: string | null; note?: string | null } | null): string | null {
   if (!order) return null;
@@ -131,6 +235,7 @@ export async function createOrder(params: CreateOrderParams): Promise<Order> {
       if (res.rows[0]) {
         res.rows[0].fixed_route = params.fixed_route?.trim() || extractFixedRoute(res.rows[0]);
         memoryOrders.set(res.rows[0].id, res.rows[0]);
+        persistOrderToRedis(res.rows[0]);
         return res.rows[0];
       }
     } catch (dbErr: any) {
@@ -162,10 +267,12 @@ export async function createOrder(params: CreateOrderParams): Promise<Order> {
   };
 
   memoryOrders.set(generatedId, fallbackOrder);
+  persistOrderToRedis(fallbackOrder);
   return fallbackOrder;
 }
 
 export async function getOrderById(orderId: string): Promise<Order | null> {
+  await hydrateOrdersFromRedisIfNeeded();
   if (env.DATABASE_URL) {
     try {
       const sql = `
@@ -217,6 +324,7 @@ export async function updateOrderStatus(
           if (newStatus === 'picked_up') cached.picked_up_at = new Date();
           if (newStatus === 'done') cached.completed_at = new Date();
           if (newStatus === 'cancelled') cached.cancelled_at = new Date();
+          persistOrderToRedis(cached);
         }
         return true;
       }
@@ -225,6 +333,7 @@ export async function updateOrderStatus(
     }
   }
 
+  await hydrateOrdersFromRedisIfNeeded();
   const cached = memoryOrders.get(orderId);
   if (cached) {
     if (expectedCurrentStatus && cached.status !== expectedCurrentStatus) {
@@ -234,6 +343,7 @@ export async function updateOrderStatus(
     if (newStatus === 'picked_up') cached.picked_up_at = new Date();
     if (newStatus === 'done') cached.completed_at = new Date();
     if (newStatus === 'cancelled') cached.cancelled_at = new Date();
+    persistOrderToRedis(cached);
     return true;
   }
   return false;
@@ -263,6 +373,7 @@ export async function updateOrderDropoffAndDistance(
           cached.dropoff_address = dropoffAddress;
           cached.distance_km = distanceKm;
           cached.note = (cached.note || '') + noteAppend;
+          persistOrderToRedis(cached);
         }
         return true;
       }
@@ -271,11 +382,13 @@ export async function updateOrderDropoffAndDistance(
     }
   }
 
+  await hydrateOrdersFromRedisIfNeeded();
   const cached = memoryOrders.get(orderId);
   if (cached) {
     cached.dropoff_address = dropoffAddress;
     cached.distance_km = distanceKm;
     cached.note = (cached.note || '') + (isShortTrip ? ' [司機回報短程單]' : '');
+    persistOrderToRedis(cached);
     return true;
   }
   return false;
@@ -309,6 +422,7 @@ export async function updateOrderDestination(
     }
   }
 
+  await hydrateOrdersFromRedisIfNeeded();
   const mem = memoryOrders.get(orderId);
   if (mem) {
     mem.dropoff_address = cleanAddr;
@@ -316,6 +430,7 @@ export async function updateOrderDestination(
       mem.dropoff_lat = lat;
       mem.dropoff_lng = lng;
     }
+    persistOrderToRedis(mem);
     return true;
   }
   return false;
@@ -335,6 +450,7 @@ export async function markOrderDispatching(orderId: string): Promise<boolean> {
         if (cached) {
           cached.status = 'dispatching';
           cached.dispatched_at = new Date();
+          persistOrderToRedis(cached);
         }
         return true;
       }
@@ -343,10 +459,12 @@ export async function markOrderDispatching(orderId: string): Promise<boolean> {
     }
   }
 
+  await hydrateOrdersFromRedisIfNeeded();
   const cached = memoryOrders.get(orderId);
   if (cached && cached.status === 'pending') {
     cached.status = 'dispatching';
     cached.dispatched_at = new Date();
+    persistOrderToRedis(cached);
     return true;
   }
   return false;
@@ -356,12 +474,14 @@ export async function markOrderDispatching(orderId: string): Promise<boolean> {
  * 標記司機已到達上車點 (記錄至備援記憶體與 orders.note)
  */
 export async function markDriverArrived(orderId: string): Promise<boolean> {
+  await hydrateOrdersFromRedisIfNeeded();
   const cached = memoryOrders.get(orderId);
   if (cached) {
     (cached as any).driver_arrived = true;
     if (!cached.note?.includes('[DRIVER_ARRIVED]')) {
       cached.note = (cached.note ? cached.note + ' ' : '') + '[DRIVER_ARRIVED]';
     }
+    persistOrderToRedis(cached);
   }
 
   if (env.DATABASE_URL) {
@@ -386,6 +506,7 @@ export async function markDriverArrived(orderId: string): Promise<boolean> {
  * 支援傳入 LINE User ID、車牌號碼 (如 CEQ-7710)、姓名 (如 Mike Wang) 或電話
  */
 export async function getActiveOrderByDriverId(driverId: string): Promise<Order | null> {
+  await hydrateOrdersFromRedisIfNeeded();
   // 1. 快速先查記憶體快取中是否有直接符合 driver_id 的活躍訂單 (過濾未到出車時間之預約單)
   for (const order of memoryOrders.values()) {
     if (
@@ -455,6 +576,7 @@ export async function getActiveOrderByDriverId(driverId: string): Promise<Order 
  * 查詢司機目前已接單但尚未到出車時間之「預約行程」清單
  */
 export async function getScheduledOrdersByDriverId(driverId: string): Promise<Order[]> {
+  await hydrateOrdersFromRedisIfNeeded();
   const searchIds = new Set<string>([driverId]);
   try {
     const driver = (await getDriverById(driverId)) || (await findDriverByPhoneOrPlate(driverId));
@@ -513,6 +635,7 @@ export async function getScheduledOrdersByDriverId(driverId: string): Promise<Or
  * 查詢乘客目前所有進行中的活躍訂單列表
  */
 export async function getActiveOrdersByCustomerId(customerId: string): Promise<Order[]> {
+  await hydrateOrdersFromRedisIfNeeded();
   const activeOrders: Order[] = [];
 
   if (env.DATABASE_URL) {
@@ -562,6 +685,7 @@ export async function getNearbyOrders(
   lng: number,
   radiusKm: number = 1.5
 ): Promise<Array<Order & { distance_to_driver_km: number }>> {
+  await hydrateOrdersFromRedisIfNeeded();
   const result: Array<Order & { distance_to_driver_km: number }> = [];
   const isMockExpired = new Date() >= new Date('2026-11-12T19:00:00+08:00');
 
@@ -662,7 +786,8 @@ export async function getNearbyOrders(
  * 查詢指定司機的過往歷史訂單 (上限 20 筆)
  * 支援傳入 LINE User ID、車牌號碼 (如 CEQ-7710)、姓名 (如 Mike Wang) 或電話
  */
-export async function getOrdersByDriverId(driverId: string, limit: number = 20): Promise<Order[]> {
+export async function getOrdersByDriverId(driverId: string, limit: number = 50): Promise<Order[]> {
+  await hydrateOrdersFromRedisIfNeeded();
   const searchIds = new Set<string>([driverId]);
   try {
     const driverPromise = (async () => {
@@ -678,6 +803,7 @@ export async function getOrdersByDriverId(driverId: string, limit: number = 20):
   } catch {}
 
   const idsArray = Array.from(searchIds);
+  const merged = new Map<string, Order>();
 
   if (env.DATABASE_URL) {
     try {
@@ -693,28 +819,37 @@ export async function getOrdersByDriverId(driverId: string, limit: number = 20):
         LIMIT $2;
       `;
       const res = await query<Order>(sql, [idsArray, limit]);
-      return res.rows;
+      for (const row of res.rows) {
+        merged.set(row.id, row);
+      }
     } catch {
       // fallback
     }
   }
 
-  const list: Order[] = [];
   for (const o of memoryOrders.values()) {
     if (o.driver_id && searchIds.has(o.driver_id)) {
-      list.push(o);
+      const existing = merged.get(o.id);
+      if (!existing || o.status === 'done' || o.status === 'cancelled') {
+        merged.set(o.id, o);
+      }
     }
   }
-  return list.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()).slice(0, limit);
+
+  return Array.from(merged.values())
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    .slice(0, limit);
 }
 
 /**
  * 更新訂單備註 (同步寫入 DB 與記憶體備援)
  */
 export async function updateOrderNote(orderId: string, note: string): Promise<void> {
+  await hydrateOrdersFromRedisIfNeeded();
   const mem = memoryOrders.get(orderId);
   if (mem) {
     mem.note = note;
+    persistOrderToRedis(mem);
   }
   if (env.DATABASE_URL) {
     try {
@@ -729,10 +864,12 @@ export async function updateOrderNote(orderId: string, note: string): Promise<vo
  * 更新訂單乘車人數 (供客人點選「補填 X 人」快捷按鈕時使用)
  */
 export async function updateOrderPassengerCount(orderId: string, passengerCount: number): Promise<void> {
+  await hydrateOrdersFromRedisIfNeeded();
   const safeCount = Math.max(1, Math.min(9, Math.round(passengerCount)));
   const mem = memoryOrders.get(orderId);
   if (mem) {
     mem.passenger_count = safeCount;
+    persistOrderToRedis(mem);
   }
   if (env.DATABASE_URL) {
     try {
@@ -871,6 +1008,7 @@ export async function resetOrderToPendingForRedispatch(orderId: string): Promise
     delete (mem as any).driver_acknowledged;
     delete (mem as any).last_broadcast_at;
     delete (mem as any).reminder_sent;
+    persistOrderToRedis(mem);
   }
 
   if (env.DATABASE_URL) {
@@ -1038,6 +1176,10 @@ export async function completeOrderWithFare(
     if (trimmedNote) {
       (mem as any).adjust_note = trimmedNote;
     }
+    persistOrderToRedis(mem);
+  } else {
+    memoryOrders.set(orderId, order);
+    persistOrderToRedis(order);
   }
 
   if (env.DATABASE_URL) {
@@ -1078,6 +1220,7 @@ export function getTaipeiDateKey(date: Date | string | number): string {
  * 合併 PostgreSQL 與記憶體備援快取，並補上接單司機姓名與車牌，依建立時間由新到舊排序。
  */
 export async function getTodayOrders(targetDate: Date = new Date()): Promise<TodayOrderSummary[]> {
+  await hydrateOrdersFromRedisIfNeeded();
   const todayKey = getTaipeiDateKey(targetDate);
   const merged = new Map<string, TodayOrderSummary>();
 

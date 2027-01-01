@@ -355,7 +355,7 @@
         <!-- ==============================================================
              2. 進行中任務置頂卡片 (當司機有中單或進行中任務時顯眼呈現)
              ============================================================== -->
-        <div id="active-trip-card" class="hidden rounded-3xl bg-gradient-to-br from-[#141416] to-[#18181D] text-white p-5 shadow-2xl border-2 border-[#C7FF2E]/60 space-y-3.5 relative overflow-hidden glow-active-trip">
+        <div id="active-trip-card" class="hidden cursor-pointer rounded-3xl bg-gradient-to-br from-[#141416] to-[#18181D] text-white p-5 shadow-2xl border-2 border-[#C7FF2E]/60 space-y-3.5 relative overflow-hidden glow-active-trip">
           <div class="absolute -right-10 -bottom-10 w-36 h-36 rounded-full bg-[#C7FF2E]/10 blur-xl pointer-events-none"></div>
 
           <div class="flex items-center justify-between gap-2">
@@ -560,8 +560,8 @@
             </button>
           </div>
 
-          <!-- 有單執行中狀態：顯示目前訂單狀態 + 一鍵開啟 Google Maps App 導航 -->
-          <div id="map-tooltip-active-bar" class="hidden pointer-events-auto bg-[#16161A]/95 backdrop-blur-md rounded-2xl px-3.5 py-3 shadow-2xl border border-[#C7FF2E]/50 flex items-center justify-between gap-2.5">
+          <!-- 有單執行中狀態：顯示目前訂單狀態 + 一鍵開啟 Google Maps App 導航（點擊卡片本身進入追蹤模式） -->
+          <div id="map-tooltip-active-bar" class="hidden cursor-pointer pointer-events-auto bg-[#16161A]/95 backdrop-blur-md rounded-2xl px-3.5 py-3 shadow-2xl border border-[#C7FF2E]/50 flex items-center justify-between gap-2.5 hover:border-[#C7FF2E] transition">
             <div class="min-w-0 flex-1 space-y-0.5">
               <div class="flex items-center gap-1.5 min-w-0">
                 <span class="w-2.5 h-2.5 rounded-full bg-[#C7FF2E] animate-ping shrink-0"></span>
@@ -636,8 +636,8 @@
             </div>
           </div>
 
-          <!-- Dark Lower Container -->
-          <div class="bg-[#121215] border-t border-[#24242C] px-6 py-5 space-y-4 shadow-2xl overflow-y-auto max-h-[50vh] custom-scrollbar">
+          <!-- Dark Lower Container (底部保留足夠 padding 避免與浮動 Dock 重疊) -->
+          <div class="bg-[#121215] border-t border-[#24242C] px-6 pt-5 pb-28 space-y-4 shadow-2xl overflow-y-auto max-h-[54vh] custom-scrollbar">
 
             <!-- Step 1: Start Location -->
             <div id="trip-step1-box" class="flex items-start gap-3">

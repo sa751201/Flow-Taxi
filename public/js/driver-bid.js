@@ -646,6 +646,24 @@ document.getElementById('btn-confirm-bid')?.addEventListener('click', async () =
       isCurrentDriverWinner = true;
     }
 
+    // 紀錄目前司機已送出接單的訂單 ID，返回清單／地圖時即刻顯示「接單中」防誤按
+    try {
+      const rawBids = localStorage.getItem('flow_taxi_submitted_bids');
+      const bidsMap = rawBids ? JSON.parse(rawBids) : {};
+      const nowTs = Date.now();
+      for (const [k, ts] of Object.entries(bidsMap)) {
+        if (typeof ts !== 'number' || nowTs - ts > 10 * 60 * 1000) {
+          delete bidsMap[k];
+        }
+      }
+      if (isInstantWon) {
+        delete bidsMap[orderId];
+      } else if (orderId) {
+        bidsMap[orderId] = nowTs;
+      }
+      localStorage.setItem('flow_taxi_submitted_bids', JSON.stringify(bidsMap));
+    } catch (e) {}
+
     // 將司機身分資訊同步寫入 LocalStorage，確保後續開接單程式時能無縫連動
     try {
       if (currentUserId) {
