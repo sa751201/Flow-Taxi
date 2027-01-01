@@ -168,17 +168,15 @@ export function parseCustomerOrderMessage(text: string): ParsedCustomerOrder {
       continue;
     }
 
-    // 2. 日期 (如: 11/14 或 2026/11/14 或 115/12/20 或 明天)
-    const dateMatch = cleaned.match(/^[0-9一二三四五六七八九十\.\s]*(?:乘車日期|預約日期|日期)[\s：:]+(.+)$/i);
+    // 2. 日期 (如: 11/14 或 2026/11/14 或 115/12/20 或 明天；空白亦正常略過不落入備註)
+    const dateMatch = cleaned.match(/^[0-9一二三四五六七八九十\.\s]*(?:乘車日期|預約日期|日期)[\s：:]*(.*)$/i);
     if (dateMatch) {
       pendingField = null;
       const val = dateMatch[1].trim();
-      if (val && !val.includes('免填') && val !== '現在' && val !== '當日' && val !== '今日') {
+      if (val && !val.includes('免填') && val !== '現在' && val !== '當日' && val !== '今日' && val !== '今天') {
         rawDate = val;
-        matchedKeysCount++;
-      } else if (val) {
-        matchedKeysCount++;
       }
+      matchedKeysCount++;
       continue;
     }
 
@@ -233,19 +231,24 @@ export function parseCustomerOrderMessage(text: string): ParsedCustomerOrder {
       continue;
     }
 
-    // 7. 時間 / 乘車時間
-    const timeMatch = cleaned.match(/^[0-9一二三四五六七八九十\.\s]*(?:乘車時間|預約時間|出發時間|時間)[\s：:]+(.+)$/i);
+    // 7. 時間 / 乘車時間（允許空白值如「4. 乘車時間：」，不落入備註且判定為即時單）
+    const timeMatch = cleaned.match(/^[0-9一二三四五六七八九十\.\s]*(?:乘車時間|預約時間|出發時間|時間)[\s：:]*(.*)$/i);
     if (timeMatch) {
       pendingField = null;
       const val = timeMatch[1].trim();
       if (
+        !val ||
         val === '現在' ||
         val === '現在要車' ||
         val === '馬上' ||
-        val === '立刻'
+        val === '立刻' ||
+        val === '無' ||
+        val === '免填' ||
+        val.includes('現在要車免填') ||
+        val.includes('免填')
       ) {
         explicitImmediateTime = true;
-      } else if (val && !val.includes('現在要車免填') && !val.includes('免填')) {
+      } else {
         rawTime = val;
       }
       matchedKeysCount++;

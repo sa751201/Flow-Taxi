@@ -65,6 +65,22 @@ describe('Customer Order Parser Unit Tests', () => {
     expect(parsed.scheduledTimeText).toBeUndefined();
   });
 
+  it('乘車時間留空（「4. 乘車時間：」）應判定為即時單且不應把欄位文字收入備註', () => {
+    const rawText = `1. 上車地點：台北101
+2. 下車地點：台北車站
+3. 人數：2
+4. 乘車時間：`;
+
+    const parsed = parseCustomerOrderMessage(rawText);
+
+    expect(parsed.isOrderTemplate).toBe(true);
+    expect(parsed.pickupAddress).toBe('台北101');
+    expect(parsed.dropoffAddress).toBe('台北車站');
+    expect(parsed.passengerCount).toBe(2);
+    expect(parsed.scheduledTimeText).toBeUndefined();
+    expect(parsed.note).toBeUndefined();
+  });
+
   it('cleanAddressAndExtractTime 應能精確分離地址與各式時間格式', () => {
     expect(cleanAddressAndExtractTime('中山區雙城街18號上車時間04:50')).toEqual({
       address: '中山區雙城街18號',

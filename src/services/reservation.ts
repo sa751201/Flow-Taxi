@@ -9,6 +9,49 @@ export interface ParsedReservation {
 }
 
 /**
+ * 預約單最小提前門檻：距離現在 > 30 分鐘才視為預約單；30 分鐘內（含）一律視為即時單
+ */
+export const RESERVATION_MIN_LEAD_TIME_MS = 30 * 60 * 1000;
+
+/**
+ * 取得指定時間在台北時區 (Asia/Taipei, UTC+8) 的年/月/日/時/分
+ * 避免 Railway 等 UTC 伺服器在解析台灣當地時間時出現 8 小時時差
+ */
+function getTaipeiParts(date: Date): {
+  year: number;
+  month: number; // 1-12
+  day: number;
+  hour: number;
+  minute: number;
+} {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Taipei',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const get = (type: string) => parseInt(parts.find((p) => p.type === type)?.value || '0', 10);
+  const rawHour = get('hour');
+  return {
+    year: get('year'),
+    month: get('month'),
+    day: get('day'),
+    hour: rawHour === 24 ? 0 : rawHour,
+    minute: get('minute'),
+  };
+}
+
+/**
+ * 以台北時區 (UTC+8) 精準建立對應的 Date 物件（不受伺服器時區 UTC 影響）
+ */
+function buildTaipeiDate(year: number, month1To12: number, day: number, hour: number, minute: number): Date {
+  return new Date(Date.UTC(year, month1To12 - 1, day, hour - 8, minute, 0));
+}
+
+/**
  * 輔助解析時間字串中的小時與分鐘
  * 支援格式：上午9點, 9點, 9點半, 9點30分, 19:20, 下午3點, 晚上8點45分, 9:00 等
  */
@@ -43,6 +86,8 @@ function parseTimeComponents(timeStr: string): { hour: number; minute: number } 
   if (isPm && hour < 12) hour += 12;
   if (isAm && hour === 12) hour = 0;
 
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+
   return { hour, minute };
 }
 
@@ -53,6 +98,7 @@ function parseTimeComponents(timeStr: string): { hour: number; minute: number } 
  * - 10/14 上午9點 / 10月14日 9點半 / 10-22 19:20
  * - 明天上午9點 / 今天下午3點
  * - 上午9點 / 19:20 / 9點半
+ * - 10分鐘後 / 20分後 / 半小時後
  */
 export function parseScheduledTimeString(rawText?: string | null, referenceNow: Date = new Date()): ParsedReservation | null {
   if (!rawText || typeof rawText !== 'string') return null;
@@ -64,33 +110,64 @@ export function parseScheduledTimeString(rawText?: string | null, referenceNow: 
     cleaned.includes('今日免填') ||
     cleaned.includes('今天免填') ||
     cleaned === '免填' ||
+    cleaned === '無' ||
     cleaned === '現在' ||
     cleaned === '現在要車' ||
     cleaned === '馬上' ||
-    cleaned === '立刻'
+    cleaned === '立刻' ||
+    cleaned === '今天' ||
+    cleaned === '今日' ||
+    cleaned === '當日'
   ) {
     return null;
   }
 
   const now = referenceNow;
-  const currentYear = now.getFullYear();
+  const nowTaipei = getTaipeiParts(now);
+  const currentYear = nowTaipei.year;
   let targetDate: Date | null = null;
 
+  // 0. 相對時間：例如「10分鐘後」、「20分後」、「半小時後」、「1小時後」、「2個小時後」
+  const relMinsMatch = cleaned.match(/^(?:約|大約)?\s*(\d{1,3})\s*(?:分鐘?|mins?)\s*(?:後|以?後|左右)?$/i);
+  if (relMinsMatch) {
+    const mins = parseInt(relMinsMatch[1], 10);
+    if (!isNaN(mins) && mins >= 0) {
+      targetDate = new Date(now.getTime() + mins * 60 * 1000);
+    }
+  }
+  if (!targetDate && /^(?:約|大約)?\s*半(?:個)?小時(?:後|以?後)?$/.test(cleaned)) {
+    targetDate = new Date(now.getTime() + 30 * 60 * 1000);
+  }
+  if (!targetDate) {
+    const relHoursMatch = cleaned.match(/^(?:約|大約)?\s*(\d{1,2})\s*(?:個)?小時(?:半)?(?:後|以?後)?$/);
+    if (relHoursMatch) {
+      const hours = parseInt(relHoursMatch[1], 10);
+      const extraHalf = cleaned.includes('半') ? 30 : 0;
+      targetDate = new Date(now.getTime() + (hours * 60 + extraHalf) * 60 * 1000);
+    }
+  }
+
   // 1a. 支援民國年格式：115/12/20、民國115年12月20日 19:20（3 位數年份 100~199 自動 +1911 轉西元）
-  const rocYearMatch = cleaned.match(/^(?:民國\s*)?(1\d{2})[\/\-\.年](\d{1,2})[\/\-\.月](\d{1,2})[日號\s]*(.*)$/);
+  const rocYearMatch = !targetDate
+    ? cleaned.match(/^(?:民國\s*)?(1\d{2})[\/\-\.年](\d{1,2})[\/\-\.月](\d{1,2})[日號\s]*(.*)$/)
+    : null;
   if (rocYearMatch) {
     const year = parseInt(rocYearMatch[1], 10) + 1911;
-    const month = parseInt(rocYearMatch[2], 10) - 1;
+    const month = parseInt(rocYearMatch[2], 10);
     const day = parseInt(rocYearMatch[3], 10);
     const timePart = rocYearMatch[4] ? rocYearMatch[4].trim() : '';
 
     if (timePart === '現在' || timePart === '馬上' || timePart === '立刻') {
       return null;
     }
+    // 若只填今天日期但未填時間，視為即時單
+    if (!timePart && year === nowTaipei.year && month === nowTaipei.month && day === nowTaipei.day) {
+      return null;
+    }
 
     const timeComp = timePart ? parseTimeComponents(timePart) : { hour: 9, minute: 0 };
     if (timeComp) {
-      targetDate = new Date(year, month, day, timeComp.hour, timeComp.minute, 0);
+      targetDate = buildTaipeiDate(year, month, day, timeComp.hour, timeComp.minute);
     }
   }
 
@@ -100,13 +177,20 @@ export function parseScheduledTimeString(rawText?: string | null, referenceNow: 
     : null;
   if (fullYearMatch) {
     const year = parseInt(fullYearMatch[1], 10);
-    const month = parseInt(fullYearMatch[2], 10) - 1;
+    const month = parseInt(fullYearMatch[2], 10);
     const day = parseInt(fullYearMatch[3], 10);
     const timePart = fullYearMatch[4] ? fullYearMatch[4].trim() : '';
 
+    if (timePart === '現在' || timePart === '馬上' || timePart === '立刻') {
+      return null;
+    }
+    if (!timePart && year === nowTaipei.year && month === nowTaipei.month && day === nowTaipei.day) {
+      return null;
+    }
+
     const timeComp = timePart ? parseTimeComponents(timePart) : { hour: 9, minute: 0 };
     if (timeComp) {
-      targetDate = new Date(year, month, day, timeComp.hour, timeComp.minute, 0);
+      targetDate = buildTaipeiDate(year, month, day, timeComp.hour, timeComp.minute);
     }
   }
 
@@ -114,55 +198,62 @@ export function parseScheduledTimeString(rawText?: string | null, referenceNow: 
   if (!targetDate) {
     const monthDayMatch = cleaned.match(/(\d{1,2})[\/\-\.月](\d{1,2})[日號\s]*(.*)/);
     if (monthDayMatch) {
-      const month = parseInt(monthDayMatch[1], 10) - 1;
+      const month = parseInt(monthDayMatch[1], 10);
       const day = parseInt(monthDayMatch[2], 10);
       const timePart = monthDayMatch[3] ? monthDayMatch[3].trim() : '';
+
+      if (!timePart && month === nowTaipei.month && day === nowTaipei.day) {
+        return null;
+      }
 
       const timeComp = timePart ? parseTimeComponents(timePart) : { hour: 9, minute: 0 };
       if (timeComp) {
         let year = currentYear;
-        const candidate = new Date(year, month, day, timeComp.hour, timeComp.minute, 0);
+        const candidate = buildTaipeiDate(year, month, day, timeComp.hour, timeComp.minute);
         if (candidate.getTime() < now.getTime() - 7 * 86400000) {
           year += 1;
         }
-        targetDate = new Date(year, month, day, timeComp.hour, timeComp.minute, 0);
+        targetDate = buildTaipeiDate(year, month, day, timeComp.hour, timeComp.minute);
       }
     }
   }
 
   // 3. 今天 / 明天 / 後天
   if (!targetDate) {
-    const relMatch = cleaned.match(/(今天|明天|後天)\s*(.*)/);
+    const relMatch = cleaned.match(/(今天|今日|明天|後天)\s*(.*)/);
     if (relMatch) {
       const dayOffset = relMatch[1] === '明天' ? 1 : relMatch[1] === '後天' ? 2 : 0;
       const timePart = relMatch[2] ? relMatch[2].trim() : '';
       const timeComp = timePart ? parseTimeComponents(timePart) : null;
       if (timeComp) {
-        const base = new Date(now);
-        base.setDate(base.getDate() + dayOffset);
-        targetDate = new Date(base.getFullYear(), base.getMonth(), base.getDate(), timeComp.hour, timeComp.minute, 0);
+        const baseTaipei = buildTaipeiDate(nowTaipei.year, nowTaipei.month, nowTaipei.day + dayOffset, timeComp.hour, timeComp.minute);
+        targetDate = baseTaipei;
       }
     }
   }
 
   // 4. 純時間格式 (例如 上午9點 / 9點半 / 19:20 / 下午3點)
   if (!targetDate) {
-    const timeComp = parseTimeComponents(cleaned);
-    if (timeComp) {
-      const base = new Date(now);
-      const testDate = new Date(base.getFullYear(), base.getMonth(), base.getDate(), timeComp.hour, timeComp.minute, 0);
-      if (testDate.getTime() < now.getTime() - 15 * 60000) {
-        base.setDate(base.getDate() + 1);
+    // 僅接受明確帶有時間語意（:、：、點、時、半、上午、早上、下午、晚上）的字串，避免純數字誤判
+    if (/[:：點時半]|上午|早上|下午|晚上/.test(cleaned)) {
+      const timeComp = parseTimeComponents(cleaned);
+      if (timeComp) {
+        let candidate = buildTaipeiDate(nowTaipei.year, nowTaipei.month, nowTaipei.day, timeComp.hour, timeComp.minute);
+        if (candidate.getTime() < now.getTime() - 15 * 60000) {
+          candidate = buildTaipeiDate(nowTaipei.year, nowTaipei.month, nowTaipei.day + 1, timeComp.hour, timeComp.minute);
+        }
+        targetDate = candidate;
       }
-      targetDate = new Date(base.getFullYear(), base.getMonth(), base.getDate(), timeComp.hour, timeComp.minute, 0);
     }
   }
 
-  // 5. 原生 Date.parse 兜底
+  // 5. 原生 Date.parse 兜底（僅限標準 ISO / YYYY-MM-DD 格式）
   if (!targetDate || isNaN(targetDate.getTime())) {
-    const parsed = new Date(cleaned);
-    if (!isNaN(parsed.getTime())) {
-      targetDate = parsed;
+    if (/^\d{4}-\d{2}-\d{2}/.test(cleaned)) {
+      const parsed = new Date(cleaned);
+      if (!isNaN(parsed.getTime())) {
+        targetDate = parsed;
+      }
     }
   }
 
@@ -170,9 +261,9 @@ export function parseScheduledTimeString(rawText?: string | null, referenceNow: 
     return null;
   }
 
-  // 預約單定義：日期有填且非從現在算起 1 小時內 (即距離現在 > 60 分鐘)
+  // 預約單定義：距離現在 > 30 分鐘才判定為預約單；30 分鐘內（含）皆算即時單
   const diffMs = targetDate.getTime() - now.getTime();
-  const isReservation = diffMs > 60 * 60 * 1000;
+  const isReservation = diffMs > RESERVATION_MIN_LEAD_TIME_MS;
 
   return {
     date: targetDate,

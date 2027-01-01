@@ -2403,13 +2403,16 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
                   console.log('[Line Webhook] 乘客未提供詳細下車地址，接單不顯示金額，待司機回報下車時必填');
                 }
 
-                // 解析乘車時間是否為未來預約單 (> 1小時)
+                // 解析乘車時間：沒填或距離現在 <= 30 分鐘一律判定為即時單；僅 > 30 分鐘才視為預約單
                 const parsedReservation = parseScheduledTimeString(scheduledTimeText);
-                const scheduledDate = parsedReservation?.date || null;
                 const isReservation = Boolean(parsedReservation?.isReservation);
-                const effectiveScheduledText = parsedReservation?.formattedText || scheduledTimeText;
+                const scheduledDate = isReservation ? (parsedReservation?.date || null) : null;
+                const effectiveScheduledText = isReservation
+                  ? (parsedReservation?.formattedText || scheduledTimeText)
+                  : undefined;
 
                 // 組合訂單備註 (包含機場類型、航班、行李件數、乘客暱稱、預約時間、自填備註)
+                // 注意：即時單（含 30 分鐘內）絕不寫入 scheduled_time 與「預約時間:」，避免誤判為預約單
                 const noteParts: string[] = [];
                 if (serviceType === 'airport') {
                   noteParts.push(`✈️ 機場預約${airportTransferType ? `(${airportTransferType})` : ''}`);
@@ -2417,7 +2420,9 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
                 if (flightNumber) noteParts.push(`航班: ${flightNumber}`);
                 if (luggage) noteParts.push(`🧳 行李: ${luggage}`);
                 if (customerName) noteParts.push(`乘客: ${customerName}`);
-                if (effectiveScheduledText) noteParts.push(`預約時間: ${effectiveScheduledText}`);
+                if (isReservation && effectiveScheduledText) {
+                  noteParts.push(`預約時間: ${effectiveScheduledText}`);
+                }
                 if (customerNote) noteParts.push(`備註: ${customerNote}`);
                 const finalOrderNote = noteParts.length > 0 ? noteParts.join(' | ') : undefined;
 

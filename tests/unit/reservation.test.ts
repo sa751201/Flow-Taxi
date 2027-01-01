@@ -10,15 +10,11 @@ import {
 describe('Reservation Service', () => {
   const mockNow = new Date('2026-10-12T16:00:00+08:00');
 
-  it('應能正確解析使用者截圖格式：2026/10/22 19:20 且判定為預約單 (> 1 小時)', () => {
+  it('應能正確解析使用者截圖格式：2026/10/22 19:20 且判定為預約單 (> 30 分鐘)', () => {
     const result = parseScheduledTimeString('2026/10/22 19:20', mockNow);
     expect(result).not.toBeNull();
     expect(result!.isReservation).toBe(true);
-    expect(result!.date?.getFullYear()).toBe(2026);
-    expect(result!.date?.getMonth()).toBe(9); // 10月 (0-indexed)
-    expect(result!.date?.getDate()).toBe(22);
-    expect(result!.date?.getHours()).toBe(19);
-    expect(result!.date?.getMinutes()).toBe(20);
+    expect(result!.date?.toISOString()).toBe(new Date('2026-10-22T19:20:00+08:00').toISOString());
     expect(result!.formattedText).toBe('2026/10/22 19:20');
   });
 
@@ -26,11 +22,7 @@ describe('Reservation Service', () => {
     const result = parseScheduledTimeString('2026/10/14 上午9點', mockNow);
     expect(result).not.toBeNull();
     expect(result!.isReservation).toBe(true);
-    expect(result!.date?.getFullYear()).toBe(2026);
-    expect(result!.date?.getMonth()).toBe(9); // 10月
-    expect(result!.date?.getDate()).toBe(14);
-    expect(result!.date?.getHours()).toBe(9);
-    expect(result!.date?.getMinutes()).toBe(0);
+    expect(result!.date?.toISOString()).toBe(new Date('2026-10-14T09:00:00+08:00').toISOString());
     expect(result!.formattedText).toBe('2026/10/14 09:00');
   });
 
@@ -38,17 +30,33 @@ describe('Reservation Service', () => {
     const result = parseScheduledTimeString('10/14 下午3點半', mockNow);
     expect(result).not.toBeNull();
     expect(result!.isReservation).toBe(true);
-    expect(result!.date?.getMonth()).toBe(9);
-    expect(result!.date?.getDate()).toBe(14);
-    expect(result!.date?.getHours()).toBe(15);
-    expect(result!.date?.getMinutes()).toBe(30);
+    expect(result!.date?.toISOString()).toBe(new Date('2026-10-14T15:30:00+08:00').toISOString());
+    expect(result!.formattedText).toBe('2026/10/14 15:30');
   });
 
-  it('若時間在現在起 1 小時內，應判定為非預約單 (即時單)', () => {
-    // 現在是 16:00，預約 16:30 (30 分鐘後)
-    const result = parseScheduledTimeString('2026/10/12 16:30', mockNow);
-    expect(result).not.toBeNull();
-    expect(result!.isReservation).toBe(false);
+  it('若時間在現在起 30 分鐘內（含），應判定為即時單；超過 30 分鐘則判定為預約單', () => {
+    // 現在是 16:00，填寫 16:20 (20 分鐘後) -> 即時單
+    const in20 = parseScheduledTimeString('2026/10/12 16:20', mockNow);
+    expect(in20).not.toBeNull();
+    expect(in20!.isReservation).toBe(false);
+
+    // 現在是 16:00，填寫 16:30 (剛好 30 分鐘後) -> 即時單
+    const in30 = parseScheduledTimeString('2026/10/12 16:30', mockNow);
+    expect(in30).not.toBeNull();
+    expect(in30!.isReservation).toBe(false);
+
+    // 相對時間「20分鐘後」與「半小時後」-> 即時單
+    expect(parseScheduledTimeString('20分鐘後', mockNow)?.isReservation).toBe(false);
+    expect(parseScheduledTimeString('半小時後', mockNow)?.isReservation).toBe(false);
+
+    // 現在是 16:00，填寫 16:35 (35 分鐘後) -> 預約單
+    const in35 = parseScheduledTimeString('2026/10/12 16:35', mockNow);
+    expect(in35).not.toBeNull();
+    expect(in35!.isReservation).toBe(true);
+
+    // 只填今天日期但未填時間 -> 回傳 null（即時單）
+    expect(parseScheduledTimeString('10/12', mockNow)).toBeNull();
+    expect(parseScheduledTimeString('2026/10/12', mockNow)).toBeNull();
   });
 
   it('若時間在現在起 1 小時以上 (例如 17:30，90分鐘後)，應判定為預約單', () => {
