@@ -31,6 +31,10 @@
         <span>📋</span>
         <span>今日訂單</span>
       </button>
+      <button id="admin-tab-drivers" type="button" class="admin-nav-tab py-3 px-2 border-b-2 border-transparent text-neutral-400 hover:text-white flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
+        <span>👥</span>
+        <span>司機名冊與計點</span>
+      </button>
       <button id="admin-tab-landmarks" type="button" class="admin-nav-tab py-3 px-2 border-b-2 border-transparent text-neutral-400 hover:text-white flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
         <span>📍</span>
         <span>大地標上車點庫</span>
@@ -94,6 +98,106 @@
       <div class="rounded-3xl bg-[#141418] border border-[#262630] p-4 sm:p-5 space-y-3">
         <div id="admin-today-orders-list" class="space-y-2.5">
           <p class="text-sm text-neutral-400 text-center py-10">載入今日訂單中...</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         頁籤 1.5：司機名冊、證件檢視與違規／補單計點表格
+         ================================================================ -->
+    <section id="admin-panel-drivers" class="hidden space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-xl font-black text-white">👥 司機名冊、證件與計點紀錄表</h2>
+          <p class="text-xs text-neutral-400 mt-0.5">檢視所有已登記司機、LINE ID、駕照／行照照片、補單點數，以及媒合後取消自動計點與罰款明細</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btn-export-drivers-csv" type="button" class="px-3.5 py-2 rounded-xl bg-[#24242E] hover:bg-[#30303C] border border-[#383846] text-neutral-100 text-xs font-black transition cursor-pointer">
+            📥 匯出 CSV
+          </button>
+          <button id="btn-refresh-drivers" type="button" class="px-4 py-2 rounded-xl bg-[#C7FF2E] hover:bg-[#B8F020] active:scale-95 text-[#0F0F0F] text-xs font-black transition cursor-pointer">
+            🔄 重新整理
+          </button>
+        </div>
+      </div>
+
+      <!-- 司機計點統計 KPI -->
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        <div class="p-4 rounded-2xl bg-[#16161B] border border-[#262630]">
+          <p class="text-xs text-neutral-400 font-bold">登記司機數</p>
+          <p id="kpi-drv-total" class="text-2xl font-black text-white mt-1">0</p>
+        </div>
+        <div class="p-4 rounded-2xl bg-[#16161B] border border-[#262630]">
+          <p class="text-xs text-emerald-300 font-bold">駕照＋行照齊全</p>
+          <p id="kpi-drv-docs" class="text-2xl font-black text-emerald-300 mt-1">0</p>
+        </div>
+        <div class="p-4 rounded-2xl bg-[#16161B] border border-[#262630]">
+          <p class="text-xs text-[#C7FF2E] font-bold">補單點數總計</p>
+          <p id="kpi-drv-comp" class="text-2xl font-black text-[#C7FF2E] mt-1">0 點</p>
+        </div>
+        <div class="p-4 rounded-2xl bg-[#16161B] border border-rose-500/35">
+          <p class="text-xs text-rose-300 font-bold">違規取消累計</p>
+          <p id="kpi-drv-pen-pts" class="text-2xl font-black text-rose-300 mt-1">0 點</p>
+        </div>
+        <div class="p-4 rounded-2xl bg-[#16161B] border border-rose-500/35">
+          <p class="text-xs text-amber-300 font-bold">累計取消罰款</p>
+          <p id="kpi-drv-pen-amt" class="text-2xl font-black text-amber-300 mt-1">$0</p>
+        </div>
+      </div>
+
+      <!-- 搜尋與名冊總表 -->
+      <div class="rounded-3xl bg-[#141418] border border-[#262630] p-4 sm:p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-base font-black text-white">📋 司機名冊與點數總表</h3>
+          <input id="admin-drivers-search" type="text" placeholder="🔍 搜尋姓名、LINE ID、車牌或電話..." class="driver-input w-full sm:w-72 px-3.5 py-2 rounded-xl text-xs">
+        </div>
+
+        <div class="overflow-x-auto rounded-2xl border border-[#262630]">
+          <table class="w-full text-left border-collapse text-xs min-w-[820px]">
+            <thead>
+              <tr class="bg-[#1C1C23] border-b border-[#2A2A34] text-neutral-300 font-black">
+                <th class="py-3 px-3.5">司機姓名</th>
+                <th class="py-3 px-3.5">LINE ID / 電話</th>
+                <th class="py-3 px-3.5">車牌・車型車色</th>
+                <th class="py-3 px-3.5">駕照 / 行照</th>
+                <th class="py-3 px-3.5 text-center">補單點數</th>
+                <th class="py-3 px-3.5 text-center">違規取消計點 & 罰款</th>
+              </tr>
+            </thead>
+            <tbody id="admin-drivers-table-body" class="divide-y divide-[#22222B] text-neutral-200">
+              <tr><td colspan="6" class="py-10 text-center text-neutral-400">載入司機名冊中...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 違規取消計點明細表 -->
+      <div class="rounded-3xl bg-[#141418] border border-[#262630] p-4 sm:p-5 space-y-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-base font-black text-white">⚖️ 司機媒合後取消計點明細表</h3>
+            <p class="text-xs text-neutral-400">司機媒合成功後每主動取消一次自動 +1 點 / 罰款 $100，幹部審核加減紀錄亦同步保留</p>
+          </div>
+          <span id="admin-penalty-logs-count" class="px-3 py-1 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/35 text-xs font-black">0 筆</span>
+        </div>
+
+        <div class="overflow-x-auto rounded-2xl border border-[#262630]">
+          <table class="w-full text-left border-collapse text-xs min-w-[760px]">
+            <thead>
+              <tr class="bg-[#1C1C23] border-b border-[#2A2A34] text-neutral-300 font-black">
+                <th class="py-3 px-3.5">時間</th>
+                <th class="py-3 px-3.5">司機（車牌）</th>
+                <th class="py-3 px-3.5">LINE ID</th>
+                <th class="py-3 px-3.5">訂單編號</th>
+                <th class="py-3 px-3.5">上車地點 / 事由</th>
+                <th class="py-3 px-3.5 text-center">計點</th>
+                <th class="py-3 px-3.5 text-right">罰款金額</th>
+              </tr>
+            </thead>
+            <tbody id="admin-penalty-logs-body" class="divide-y divide-[#22222B] text-neutral-200">
+              <tr><td colspan="7" class="py-8 text-center text-neutral-400">目前尚無取消違規計點紀錄</td></tr>
+            </tbody>
+          </table>
         </div>
       </div>
     </section>
@@ -258,13 +362,13 @@
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div class="p-5 rounded-3xl bg-[#16161B] border border-dashed border-[#343442] space-y-2">
+        <div class="p-5 rounded-3xl bg-[#16161B] border border-[#C7FF2E]/40 space-y-2 cursor-pointer hover:border-[#C7FF2E] transition" onclick="document.getElementById('admin-tab-drivers')?.click()">
           <div class="flex items-center justify-between">
-            <span class="text-base font-black text-white">👥 司機名單與補單點數管理</span>
-            <span class="px-2.5 py-0.5 rounded-full bg-[#24242E] text-neutral-400 text-[11px] font-bold">預留模組</span>
+            <span class="text-base font-black text-white">👥 司機名冊、證件與取消計點表</span>
+            <span class="px-2.5 py-0.5 rounded-full bg-[#C7FF2E]/15 text-[#C7FF2E] border border-[#C7FF2E]/40 text-[11px] font-black">已上線 ➔</span>
           </div>
           <p class="text-xs text-neutral-400 leading-relaxed">
-            檢視已登記司機清單、車牌／電話／車輛備註、手動核發或扣除補單點數與違約紀錄。
+            已移至上方「司機名冊與計點」頁籤：檢視 LINE ID、駕照／行照照片、補單點數、違規取消 $100 計點明細與 CSV 匯出。
           </p>
         </div>
 
@@ -301,6 +405,21 @@
     </section>
 
   </main>
+
+  <!-- 證件原圖檢視燈箱 Modal -->
+  <div id="admin-doc-photo-modal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-2xl rounded-3xl bg-[#16161B] border border-[#2F2F3B] p-4 sm:p-5 space-y-3 shadow-2xl">
+      <div class="flex items-center justify-between gap-2 border-b border-[#262630] pb-3">
+        <h3 id="admin-doc-modal-title" class="text-sm sm:text-base font-black text-white truncate">證件照片檢視</h3>
+        <button id="btn-close-doc-modal" type="button" class="px-3 py-1.5 rounded-xl bg-[#24242E] hover:bg-[#30303C] text-neutral-200 text-xs font-bold cursor-pointer">
+          ✕ 關閉
+        </button>
+      </div>
+      <div class="bg-[#0B0B0E] rounded-2xl p-2 flex items-center justify-center max-h-[72vh] overflow-auto">
+        <img id="admin-doc-modal-img" src="" alt="司機證件原圖" class="max-w-full max-h-[68vh] object-contain rounded-xl">
+      </div>
+    </div>
+  </div>
 
   <!-- 複製成功 Tooltip -->
   <div id="global-copy-tooltip" class="fixed bottom-6 left-1/2 -translate-x-1/2 px-4 py-2 rounded-full bg-[#C7FF2E] text-[#0F0F0F] text-xs font-black shadow-lg opacity-0 pointer-events-none transition-opacity duration-200 z-50">

@@ -3,6 +3,91 @@ let currentUserId = null;
 let currentIdToken = null;
 let currentLineProfile = null;
 let currentOaUrl = 'https://line.me/R/ti/p/@688muuaw';
+let uploadedDriverLicenseDataUrl = null;
+let uploadedVehicleRegDataUrl = null;
+
+function compressImageFileToDataUrl(file, maxWidth = 1280, quality = 0.78) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('圖片讀取失敗'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('不支援的圖片格式'));
+      img.onload = () => {
+        let width = img.width;
+        let height = img.height;
+        if (width > maxWidth) {
+          height = Math.round((height * maxWidth) / width);
+          width = maxWidth;
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(String(reader.result));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function setDocumentPreview(kind, dataUrl) {
+  const isLicense = kind === 'license';
+  const emptyEl = document.getElementById(isLicense ? 'license-upload-empty' : 'reg-upload-empty');
+  const previewWrap = document.getElementById(isLicense ? 'license-upload-preview' : 'reg-upload-preview');
+  const previewImg = document.getElementById(isLicense ? 'license-preview-img' : 'reg-preview-img');
+
+  if (isLicense) {
+    uploadedDriverLicenseDataUrl = dataUrl || null;
+  } else {
+    uploadedVehicleRegDataUrl = dataUrl || null;
+  }
+
+  if (dataUrl) {
+    if (previewImg) previewImg.src = dataUrl;
+    if (emptyEl) emptyEl.classList.add('hidden');
+    if (previewWrap) previewWrap.classList.remove('hidden');
+  } else {
+    if (previewImg) previewImg.src = '';
+    if (emptyEl) emptyEl.classList.remove('hidden');
+    if (previewWrap) previewWrap.classList.add('hidden');
+  }
+}
+
+function clearDocumentPhoto(kind) {
+  const input = document.getElementById(kind === 'license' ? 'driverLicenseInput' : 'vehicleRegInput');
+  if (input) input.value = '';
+  setDocumentPreview(kind, null);
+}
+window.clearDocumentPhoto = clearDocumentPhoto;
+
+document.getElementById('driverLicenseInput')?.addEventListener('change', async (e) => {
+  const file = e.target?.files?.[0];
+  if (!file) return;
+  try {
+    const dataUrl = await compressImageFileToDataUrl(file);
+    setDocumentPreview('license', dataUrl);
+  } catch (err) {
+    alert(`駕照照片處理失敗：${err.message}`);
+  }
+});
+
+document.getElementById('vehicleRegInput')?.addEventListener('change', async (e) => {
+  const file = e.target?.files?.[0];
+  if (!file) return;
+  try {
+    const dataUrl = await compressImageFileToDataUrl(file);
+    setDocumentPreview('reg', dataUrl);
+  } catch (err) {
+    alert(`行照照片處理失敗：${err.message}`);
+  }
+});
 
 async function initLiff() {
   const avatarEl = document.getElementById('driver-avatar');
@@ -76,7 +161,17 @@ async function checkExistingDriver(userId) {
         if (driver.plate_number) document.getElementById('plateNumber').value = driver.plate_number;
         if (driver.car_color) document.getElementById('carColor').value = driver.car_color;
         if (driver.car_brand) document.getElementById('carBrand').value = driver.car_brand;
+        if (driver.line_id) {
+          const lineIdEl = document.getElementById('lineId');
+          if (lineIdEl) lineIdEl.value = driver.line_id;
+        }
         if (driver.phone) document.getElementById('phone').value = driver.phone;
+        if (driver.driver_license_photo) {
+          setDocumentPreview('license', driver.driver_license_photo);
+        }
+        if (driver.vehicle_registration_photo) {
+          setDocumentPreview('reg', driver.vehicle_registration_photo);
+        }
         if (driver.notes) {
           const notesEl = document.getElementById('driverNotes');
           if (notesEl) {
@@ -160,6 +255,7 @@ document.getElementById('submit-btn')?.addEventListener('click', async () => {
   const plateNumber = document.getElementById('plateNumber').value.trim();
   const carColor = document.getElementById('carColor').value.trim();
   const carBrand = document.getElementById('carBrand').value.trim();
+  const lineId = (document.getElementById('lineId')?.value || '').trim();
   const phone = document.getElementById('phone').value.trim();
   const notes = document.getElementById('driverNotes').value.trim() || '🚭 禁菸 🚯 禁食 🤮 嘔吐加收3000';
 
@@ -168,6 +264,9 @@ document.getElementById('submit-btn')?.addEventListener('click', async () => {
   if (!plateNumber) { triggerShake('wrap-plate'); hasError = true; }
   if (!carColor) { triggerShake('wrap-color'); hasError = true; }
   if (!carBrand) { triggerShake('wrap-brand'); hasError = true; }
+  if (!lineId) { triggerShake('wrap-line-id'); hasError = true; }
+  if (!uploadedDriverLicenseDataUrl) { triggerShake('wrap-license-photo'); hasError = true; }
+  if (!uploadedVehicleRegDataUrl) { triggerShake('wrap-reg-photo'); hasError = true; }
 
   if (hasError) return;
 
@@ -202,12 +301,15 @@ document.getElementById('submit-btn')?.addEventListener('click', async () => {
       body: JSON.stringify({
         userId: resolvedUserId,
         idToken: currentIdToken,
+        lineId,
         displayName,
         plateNumber,
         carColor,
         carBrand,
         phone,
         notes,
+        driverLicensePhoto: uploadedDriverLicenseDataUrl,
+        vehicleRegistrationPhoto: uploadedVehicleRegDataUrl,
       }),
     });
 
@@ -224,6 +326,7 @@ document.getElementById('submit-btn')?.addEventListener('click', async () => {
         'flow_taxi_driver_profile',
         JSON.stringify({
           userId: savedDriverId,
+          lineId,
           displayName,
           plateNumber: plateNumber.toUpperCase(),
           carBrand,
@@ -250,7 +353,13 @@ document.getElementById('submit-btn')?.addEventListener('click', async () => {
     document.getElementById('res-plate').textContent = plateNumber;
     document.getElementById('res-color').textContent = carColor;
     document.getElementById('res-brand').textContent = carBrand;
+    const resLineIdEl = document.getElementById('res-line-id');
+    if (resLineIdEl) resLineIdEl.textContent = lineId || '未填寫';
     document.getElementById('res-phone').textContent = phone || '未填寫';
+    const resDocsEl = document.getElementById('res-docs');
+    if (resDocsEl) {
+      resDocsEl.textContent = `${uploadedDriverLicenseDataUrl ? '✅ 駕照已上傳' : '❌ 駕照未傳'} · ${uploadedVehicleRegDataUrl ? '✅ 行照已上傳' : '❌ 行照未傳'}`;
+    }
     const resNotesEl = document.getElementById('res-notes');
     if (resNotesEl) resNotesEl.textContent = notes;
 

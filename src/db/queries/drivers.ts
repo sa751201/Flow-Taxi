@@ -2,15 +2,31 @@ import IORedis from 'ioredis';
 import { env } from '../../config/env.js';
 import { query } from '../index.js';
 
+export interface DriverPenaltyRecord {
+  id: string;
+  order_id: string;
+  pickup_address?: string | null;
+  reason: string;
+  points: number;
+  amount: number;
+  created_at: string;
+}
+
 export interface Driver {
   line_user_id: string;
+  line_id?: string | null;
   display_name: string | null;
   phone: string | null;
   plate_number: string | null;
   car_color: string | null;
   car_brand: string | null;
   notes?: string | null;
+  driver_license_photo?: string | null;
+  vehicle_registration_photo?: string | null;
   compensation_points?: number;
+  cancel_penalty_points?: number;
+  cancel_penalty_amount?: number;
+  penalty_records?: DriverPenaltyRecord[];
   status: 'inactive' | 'active' | 'online';
   registered: boolean;
   created_at: Date;
@@ -18,13 +34,19 @@ export interface Driver {
 
 export interface UpsertDriverParams {
   line_user_id: string;
+  line_id?: string | null;
   display_name?: string | null;
   phone?: string | null;
   plate_number?: string | null;
   car_color?: string | null;
   car_brand?: string | null;
   notes?: string | null;
+  driver_license_photo?: string | null;
+  vehicle_registration_photo?: string | null;
   compensation_points?: number;
+  cancel_penalty_points?: number;
+  cancel_penalty_amount?: number;
+  penalty_records?: DriverPenaltyRecord[];
   status?: 'inactive' | 'active' | 'online';
   registered?: boolean;
 }
@@ -35,6 +57,9 @@ const memoryDrivers = new Map<string, Driver>();
 // Redis 持久化儲存 (確保部署與重啟時司機資料永不遺失)
 let redisClient: any = null;
 function getRedisClient() {
+  if (env.NODE_ENV === 'test' || !env.REDIS_URL || env.REDIS_URL.includes('localhost')) {
+    return null;
+  }
   if (!redisClient && env.REDIS_URL) {
     const Redis = (IORedis as any).default || IORedis;
     redisClient = new Redis(env.REDIS_URL, {
@@ -50,46 +75,85 @@ function getRedisClient() {
   return redisClient;
 }
 
-let ensuredCompensationCol = false;
-async function ensureCompensationPointsColumn() {
-  if (ensuredCompensationCol || !env.DATABASE_URL) return;
+function normalizeDriverFields(driver: Driver): Driver {
+  return {
+    ...driver,
+    line_id: driver.line_id ?? null,
+    driver_license_photo: driver.driver_license_photo ?? null,
+    vehicle_registration_photo: driver.vehicle_registration_photo ?? null,
+    compensation_points: Number(driver.compensation_points || 0),
+    cancel_penalty_points: Number(driver.cancel_penalty_points || 0),
+    cancel_penalty_amount: Number(driver.cancel_penalty_amount || 0),
+    penalty_records: Array.isArray(driver.penalty_records) ? driver.penalty_records : [],
+    created_at: driver.created_at ? new Date(driver.created_at) : new Date(),
+  };
+}
+
+let ensuredDriverExtendedCols = false;
+async function ensureDriverExtendedColumns() {
+  if (ensuredDriverExtendedCols || !env.DATABASE_URL) return;
   try {
     await query('ALTER TABLE drivers ADD COLUMN IF NOT EXISTS compensation_points integer NOT NULL DEFAULT 0;');
-    ensuredCompensationCol = true;
+    await query('ALTER TABLE drivers ADD COLUMN IF NOT EXISTS line_id text;');
+    await query('ALTER TABLE drivers ADD COLUMN IF NOT EXISTS driver_license_photo text;');
+    await query('ALTER TABLE drivers ADD COLUMN IF NOT EXISTS vehicle_registration_photo text;');
+    await query('ALTER TABLE drivers ADD COLUMN IF NOT EXISTS cancel_penalty_points integer NOT NULL DEFAULT 0;');
+    await query('ALTER TABLE drivers ADD COLUMN IF NOT EXISTS cancel_penalty_amount integer NOT NULL DEFAULT 0;');
+    await query("ALTER TABLE drivers ADD COLUMN IF NOT EXISTS penalty_records jsonb NOT NULL DEFAULT '[]'::jsonb;");
+    ensuredDriverExtendedCols = true;
   } catch {
     // ignore
   }
 }
 
 export async function upsertDriver(params: UpsertDriverParams): Promise<Driver> {
-  const existing = memoryDrivers.get(params.line_user_id);
+  const existing = (await getDriverById(params.line_user_id)) || memoryDrivers.get(params.line_user_id);
+
+  const mergedLineId = params.line_id !== undefined ? (params.line_id?.trim() || null) : (existing?.line_id ?? null);
+  const mergedLicensePhoto =
+    params.driver_license_photo !== undefined
+      ? (params.driver_license_photo || null)
+      : (existing?.driver_license_photo ?? null);
+  const mergedRegPhoto =
+    params.vehicle_registration_photo !== undefined
+      ? (params.vehicle_registration_photo || null)
+      : (existing?.vehicle_registration_photo ?? null);
+  const mergedPenaltyPoints = params.cancel_penalty_points ?? existing?.cancel_penalty_points ?? 0;
+  const mergedPenaltyAmount = params.cancel_penalty_amount ?? existing?.cancel_penalty_amount ?? 0;
+  const mergedPenaltyRecords = params.penalty_records ?? existing?.penalty_records ?? [];
 
   // 1. 若有設定 DATABASE_URL 嘗試寫入 PostgreSQL
   if (env.DATABASE_URL) {
     try {
-      await ensureCompensationPointsColumn();
+      await ensureDriverExtendedColumns();
       const sql = `
         INSERT INTO drivers (
           line_user_id,
+          line_id,
           display_name,
           phone,
           plate_number,
           car_color,
           car_brand,
+          driver_license_photo,
+          vehicle_registration_photo,
           status,
           registered
         ) VALUES (
-          $1, $2, $3, $4, $5, $6,
-          COALESCE($7, 'active'),
-          COALESCE($8, true)
+          $1, $2, $3, $4, $5, $6, $7, $8, $9,
+          COALESCE($10, 'active'),
+          COALESCE($11, true)
         )
         ON CONFLICT (line_user_id)
         DO UPDATE SET
+          line_id = COALESCE(EXCLUDED.line_id, drivers.line_id),
           display_name = COALESCE(EXCLUDED.display_name, drivers.display_name),
           phone = COALESCE(EXCLUDED.phone, drivers.phone),
           plate_number = COALESCE(EXCLUDED.plate_number, drivers.plate_number),
           car_color = COALESCE(EXCLUDED.car_color, drivers.car_color),
           car_brand = COALESCE(EXCLUDED.car_brand, drivers.car_brand),
+          driver_license_photo = COALESCE(EXCLUDED.driver_license_photo, drivers.driver_license_photo),
+          vehicle_registration_photo = COALESCE(EXCLUDED.vehicle_registration_photo, drivers.vehicle_registration_photo),
           registered = true,
           status = 'active'
         RETURNING *;
@@ -97,25 +161,46 @@ export async function upsertDriver(params: UpsertDriverParams): Promise<Driver> 
 
       const values = [
         params.line_user_id,
+        mergedLineId,
         params.display_name || null,
         params.phone || null,
         params.plate_number || null,
         params.car_color || null,
         params.car_brand || null,
+        mergedLicensePhoto,
+        mergedRegPhoto,
         params.status || 'active',
         params.registered ?? true,
       ];
 
       const res = await query<Driver>(sql, values);
       if (res.rows[0]) {
-        const dbRow = {
+        const dbRow = normalizeDriverFields({
           ...res.rows[0],
+          line_id: mergedLineId ?? res.rows[0].line_id ?? null,
+          notes: params.notes ?? existing?.notes ?? (res.rows[0] as any).notes ?? '🚭 禁菸 🚯 禁食 🤮 嘔吐加收3000',
+          driver_license_photo: mergedLicensePhoto ?? res.rows[0].driver_license_photo ?? null,
+          vehicle_registration_photo: mergedRegPhoto ?? res.rows[0].vehicle_registration_photo ?? null,
           compensation_points:
             params.compensation_points ??
             res.rows[0].compensation_points ??
             existing?.compensation_points ??
             0,
-        };
+          cancel_penalty_points:
+            params.cancel_penalty_points ??
+            res.rows[0].cancel_penalty_points ??
+            existing?.cancel_penalty_points ??
+            0,
+          cancel_penalty_amount:
+            params.cancel_penalty_amount ??
+            res.rows[0].cancel_penalty_amount ??
+            existing?.cancel_penalty_amount ??
+            0,
+          penalty_records:
+            (Array.isArray(res.rows[0].penalty_records) && res.rows[0].penalty_records.length > 0)
+              ? res.rows[0].penalty_records
+              : mergedPenaltyRecords,
+        });
         memoryDrivers.set(params.line_user_id, dbRow);
         try {
           const redis = getRedisClient();
@@ -131,19 +216,25 @@ export async function upsertDriver(params: UpsertDriverParams): Promise<Driver> 
   }
 
   // 2. 備援存儲 / REST API 寫入
-  const updatedDriver: Driver = {
+  const updatedDriver: Driver = normalizeDriverFields({
     line_user_id: params.line_user_id,
+    line_id: mergedLineId,
     display_name: params.display_name ?? existing?.display_name ?? null,
     phone: params.phone ?? existing?.phone ?? null,
     plate_number: params.plate_number ?? existing?.plate_number ?? null,
     car_color: params.car_color ?? existing?.car_color ?? null,
     car_brand: params.car_brand ?? existing?.car_brand ?? null,
     notes: params.notes ?? existing?.notes ?? '🚭 禁菸 🚯 禁食 🤮 嘔吐加收3000',
+    driver_license_photo: mergedLicensePhoto,
+    vehicle_registration_photo: mergedRegPhoto,
     compensation_points: params.compensation_points ?? existing?.compensation_points ?? 0,
+    cancel_penalty_points: mergedPenaltyPoints,
+    cancel_penalty_amount: mergedPenaltyAmount,
+    penalty_records: mergedPenaltyRecords,
     status: (params.status || existing?.status || 'active') as any,
     registered: true,
     created_at: existing?.created_at || new Date(),
-  };
+  });
 
   memoryDrivers.set(params.line_user_id, updatedDriver);
 
@@ -183,8 +274,7 @@ export async function getDriverById(lineUserId: string): Promise<Driver | null> 
   // 1. 先查記憶體快取
   const mem = memoryDrivers.get(lineUserId);
   if (mem) {
-    mem.compensation_points = Number(mem.compensation_points || 0);
-    return mem;
+    return normalizeDriverFields(mem);
   }
 
   // 2. 查 Redis 持久化資料庫
@@ -193,9 +283,7 @@ export async function getDriverById(lineUserId: string): Promise<Driver | null> 
     if (redis) {
       const data = await redis.get(`driver:${lineUserId}`);
       if (data) {
-        const parsed = JSON.parse(data);
-        if (parsed.created_at) parsed.created_at = new Date(parsed.created_at);
-        parsed.compensation_points = Number(parsed.compensation_points || 0);
+        const parsed = normalizeDriverFields(JSON.parse(data));
         memoryDrivers.set(lineUserId, parsed);
         return parsed;
       }
@@ -210,10 +298,7 @@ export async function getDriverById(lineUserId: string): Promise<Driver | null> 
       const sql = 'SELECT * FROM drivers WHERE line_user_id = $1';
       const res = await query<Driver>(sql, [lineUserId]);
       if (res.rows[0]) {
-        const row = {
-          ...res.rows[0],
-          compensation_points: Number(res.rows[0].compensation_points || 0),
-        };
+        const row = normalizeDriverFields(res.rows[0]);
         memoryDrivers.set(lineUserId, row);
         return row;
       }
@@ -223,6 +308,216 @@ export async function getDriverById(lineUserId: string): Promise<Driver | null> 
   }
 
   return null;
+}
+
+/**
+ * 列出所有已登記司機（合併記憶體、Redis 與 PostgreSQL，供管理後台名冊與計點表使用）
+ */
+export async function listAllDrivers(): Promise<Driver[]> {
+  const merged = new Map<string, Driver>();
+
+  for (const [id, drv] of memoryDrivers.entries()) {
+    merged.set(id, normalizeDriverFields(drv));
+  }
+
+  try {
+    const redis = getRedisClient();
+    if (redis) {
+      const keys = await redis.keys('driver:*');
+      for (const k of keys) {
+        const raw = await redis.get(k);
+        if (!raw) continue;
+        try {
+          const parsed = normalizeDriverFields(JSON.parse(raw));
+          if (parsed.line_user_id) {
+            memoryDrivers.set(parsed.line_user_id, parsed);
+            merged.set(parsed.line_user_id, parsed);
+          }
+        } catch {
+          // ignore malformed entry
+        }
+      }
+    }
+  } catch (err: any) {
+    console.warn('[Drivers] Redis 列出司機失敗:', err.message);
+  }
+
+  if (env.DATABASE_URL) {
+    try {
+      const res = await query<Driver>('SELECT * FROM drivers ORDER BY created_at DESC;');
+      for (const row of res.rows) {
+        const existing = merged.get(row.line_user_id);
+        const normalized = normalizeDriverFields({
+          ...row,
+          line_id: existing?.line_id ?? row.line_id ?? null,
+          driver_license_photo: existing?.driver_license_photo ?? row.driver_license_photo ?? null,
+          vehicle_registration_photo: existing?.vehicle_registration_photo ?? row.vehicle_registration_photo ?? null,
+          compensation_points: Math.max(Number(row.compensation_points || 0), Number(existing?.compensation_points || 0)),
+          cancel_penalty_points: Math.max(Number(row.cancel_penalty_points || 0), Number(existing?.cancel_penalty_points || 0)),
+          cancel_penalty_amount: Math.max(Number(row.cancel_penalty_amount || 0), Number(existing?.cancel_penalty_amount || 0)),
+          penalty_records:
+            (existing?.penalty_records && existing.penalty_records.length > 0)
+              ? existing.penalty_records
+              : (Array.isArray(row.penalty_records) ? row.penalty_records : []),
+        });
+        merged.set(normalized.line_user_id, normalized);
+      }
+    } catch {
+      // fallback
+    }
+  }
+
+  return Array.from(merged.values()).sort(
+    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+  );
+}
+
+/**
+ * 後台計點：司機媒合成功後主動取消訂單，記錄違規取消點數（+1 點、罰款 $100）並留下明細紀錄
+ */
+export async function recordDriverCancelPenalty(params: {
+  driverId: string;
+  orderId: string;
+  pickupAddress?: string | null;
+  pointsDelta?: number;
+  penaltyAmount?: number;
+  reason?: string;
+}): Promise<{
+  cancelPenaltyPoints: number;
+  cancelPenaltyAmount: number;
+  record: DriverPenaltyRecord;
+  driver: Driver;
+}> {
+  const pointsDelta = params.pointsDelta ?? 1;
+  const penaltyAmount = params.penaltyAmount ?? 100;
+  const reason = params.reason || '媒合成功後司機主動取消訂單';
+
+  let driver = await getDriverById(params.driverId);
+  if (!driver) {
+    driver = normalizeDriverFields({
+      line_user_id: params.driverId,
+      display_name: '司機夥伴',
+      phone: null,
+      plate_number: null,
+      car_color: null,
+      car_brand: null,
+      notes: '🚭 禁菸 🚯 禁食 🤮 嘔吐加收3000',
+      compensation_points: 0,
+      cancel_penalty_points: 0,
+      cancel_penalty_amount: 0,
+      penalty_records: [],
+      status: 'active',
+      registered: true,
+      created_at: new Date(),
+    });
+  }
+
+  const record: DriverPenaltyRecord = {
+    id: `pen_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    order_id: params.orderId,
+    pickup_address: params.pickupAddress || null,
+    reason,
+    points: pointsDelta,
+    amount: penaltyAmount,
+    created_at: new Date().toISOString(),
+  };
+
+  driver.cancel_penalty_points = Math.max(0, Number(driver.cancel_penalty_points || 0) + pointsDelta);
+  driver.cancel_penalty_amount = Math.max(0, Number(driver.cancel_penalty_amount || 0) + penaltyAmount);
+  driver.penalty_records = [record, ...(Array.isArray(driver.penalty_records) ? driver.penalty_records : [])].slice(0, 100);
+  memoryDrivers.set(driver.line_user_id, driver);
+
+  try {
+    const redis = getRedisClient();
+    if (redis) {
+      await redis.set(`driver:${driver.line_user_id}`, JSON.stringify(driver));
+    }
+  } catch {}
+
+  if (env.DATABASE_URL) {
+    try {
+      await ensureDriverExtendedColumns();
+      await query(
+        `UPDATE drivers
+         SET cancel_penalty_points = $1,
+             cancel_penalty_amount = $2,
+             penalty_records = $3::jsonb
+         WHERE line_user_id = $4;`,
+        [
+          driver.cancel_penalty_points,
+          driver.cancel_penalty_amount,
+          JSON.stringify(driver.penalty_records),
+          driver.line_user_id,
+        ]
+      );
+    } catch {}
+  }
+
+  console.log(
+    `[Cancel Penalty] ⚠️ 司機 ${driver.line_user_id} (${driver.display_name}) 取消違規計點: ${driver.cancel_penalty_points} 點 / 累計罰款 $${driver.cancel_penalty_amount}`
+  );
+
+  return {
+    cancelPenaltyPoints: driver.cancel_penalty_points,
+    cancelPenaltyAmount: driver.cancel_penalty_amount,
+    record,
+    driver,
+  };
+}
+
+/**
+ * 幹部後台手動調整司機違規取消計點與罰款金額（例如免罰撤銷 -1 點 / -$100，或補記 +1 點 / +$100）
+ */
+export async function adjustDriverCancelPenalty(
+  driverId: string,
+  pointsDelta: number,
+  amountDelta: number = pointsDelta * 100,
+  reason?: string
+): Promise<Driver | null> {
+  const driver = await getDriverById(driverId);
+  if (!driver) return null;
+
+  driver.cancel_penalty_points = Math.max(0, Number(driver.cancel_penalty_points || 0) + pointsDelta);
+  driver.cancel_penalty_amount = Math.max(0, Number(driver.cancel_penalty_amount || 0) + amountDelta);
+  const adjustRec: DriverPenaltyRecord = {
+    id: `pen_adj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    order_id: 'ADMIN_ADJUST',
+    pickup_address: null,
+    reason: reason || (pointsDelta >= 0 ? '幹部後台手動補記違規點數' : '幹部後台審核撤銷違規點數'),
+    points: pointsDelta,
+    amount: amountDelta,
+    created_at: new Date().toISOString(),
+  };
+  driver.penalty_records = [adjustRec, ...(Array.isArray(driver.penalty_records) ? driver.penalty_records : [])].slice(0, 100);
+  memoryDrivers.set(driver.line_user_id, driver);
+
+  try {
+    const redis = getRedisClient();
+    if (redis) {
+      await redis.set(`driver:${driver.line_user_id}`, JSON.stringify(driver));
+    }
+  } catch {}
+
+  if (env.DATABASE_URL) {
+    try {
+      await ensureDriverExtendedColumns();
+      await query(
+        `UPDATE drivers
+         SET cancel_penalty_points = $1,
+             cancel_penalty_amount = $2,
+             penalty_records = $3::jsonb
+         WHERE line_user_id = $4;`,
+        [
+          driver.cancel_penalty_points,
+          driver.cancel_penalty_amount,
+          JSON.stringify(driver.penalty_records),
+          driver.line_user_id,
+        ]
+      );
+    } catch {}
+  }
+
+  return driver;
 }
 
 /**
@@ -262,7 +557,7 @@ export async function addDriverCompensationPoint(driverId: string, delta: number
   // 同步更新 PostgreSQL
   if (env.DATABASE_URL) {
     try {
-      await ensureCompensationPointsColumn();
+      await ensureDriverExtendedColumns();
       await query(
         'UPDATE drivers SET compensation_points = $1 WHERE line_user_id = $2;',
         [newPoints, driverId]
@@ -299,8 +594,10 @@ export async function findDriverByPhoneOrPlate(queryKeyword: string): Promise<Dr
     const p = (driver.plate_number || '').toUpperCase().replace(/[-\s]/g, '');
     const ph = (driver.phone || '').replace(/[-\s]/g, '');
     const name = (driver.display_name || '').toUpperCase();
-    if (p === cleanQ || ph === cleanQ || name === cleanQ || p.includes(cleanQ)) {
-      return driver;
+    const lid = (driver.line_id || '').toUpperCase().replace(/^@/, '');
+    const qNoAt = cleanQ.replace(/^@/, '');
+    if (p === cleanQ || ph === cleanQ || name === cleanQ || (lid && lid === qNoAt) || p.includes(cleanQ)) {
+      return normalizeDriverFields(driver);
     }
   }
 
@@ -312,11 +609,13 @@ export async function findDriverByPhoneOrPlate(queryKeyword: string): Promise<Dr
       for (const k of keys) {
         const data = await redis.get(k);
         if (data) {
-          const d: Driver = JSON.parse(data);
+          const d: Driver = normalizeDriverFields(JSON.parse(data));
           const p = (d.plate_number || '').toUpperCase().replace(/[-\s]/g, '');
           const ph = (d.phone || '').replace(/[-\s]/g, '');
           const name = (d.display_name || '').toUpperCase();
-          if (p === cleanQ || ph === cleanQ || name === cleanQ || p.includes(cleanQ)) {
+          const lid = (d.line_id || '').toUpperCase().replace(/^@/, '');
+          const qNoAt = cleanQ.replace(/^@/, '');
+          if (p === cleanQ || ph === cleanQ || name === cleanQ || (lid && lid === qNoAt) || p.includes(cleanQ)) {
             memoryDrivers.set(d.line_user_id, d);
             return d;
           }

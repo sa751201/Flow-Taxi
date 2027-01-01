@@ -31,9 +31,12 @@ import { getBidsByOrderId } from './db/queries/bids.js';
 import {
   upsertDriver,
   getDriverById as getDriverProfile,
+  listAllDrivers,
   clearAllDrivers,
   findDriverByPhoneOrPlate,
   addDriverCompensationPoint,
+  recordDriverCancelPenalty,
+  adjustDriverCancelPenalty,
 } from './db/queries/drivers.js';
 import { getLineClient } from './services/line-client.js';
 import { geocodeAddress, calculateDrivingEta, getDrivingRoute, roundUpToFiveMinutes } from './services/google-maps.js';
@@ -357,8 +360,8 @@ app.post('/webhook', lineWebhookMiddleware, async (req, res) => {
   }
 });
 
-// 其餘路由使用標準 JSON 解析
-app.use(express.json());
+// 其餘路由使用標準 JSON 解析（拉高上限以支援司機駕照與行照壓縮圖片上傳）
+app.use(express.json({ limit: '10mb' }));
 
 // 靜態資源服務 (LIFF 頁面、CSS、JS)
 app.use(express.static('public'));
@@ -965,11 +968,57 @@ app.post('/api/driver/trip-action', async (req, res) => {
       const driverProfile = targetDriverId ? await getDriverProfile(targetDriverId) : undefined;
       const driverName = driverProfile?.display_name || '接單司機';
 
+      // 後台自動記點：媒合成功後司機主動取消 +1 違規點、罰款 $100（持久化寫入司機紀錄）
+      let penaltySummary: { cancelPenaltyPoints: number; cancelPenaltyAmount: number } = {
+        cancelPenaltyPoints: 1,
+        cancelPenaltyAmount: 100,
+      };
+      if (targetDriverId) {
+        try {
+          const penRes = await recordDriverCancelPenalty({
+            driverId: targetDriverId,
+            orderId: order.id,
+            pickupAddress: order.pickup_address,
+            pointsDelta: 1,
+            penaltyAmount: 100,
+            reason: '媒合成功後司機主動取消訂單',
+          });
+          penaltySummary = {
+            cancelPenaltyPoints: penRes.cancelPenaltyPoints,
+            cancelPenaltyAmount: penRes.cancelPenaltyAmount,
+          };
+        } catch (penErr: any) {
+          console.warn('[Trip Action driver_cancel] 寫入司機取消計點失敗:', penErr.message);
+        }
+      }
+
       if (customerId) {
         endCustomerChatSession(customerId);
       }
       if (targetDriverId) {
         clearDriverChatSession(targetDriverId);
+      }
+
+      // 同步通知司機本人 1:1 OA（若為真實 LINE User ID）
+      const canPushToDriver = Boolean(
+        targetDriverId &&
+        targetDriverId.startsWith('U') &&
+        targetDriverId.length >= 20
+      );
+      if (canPushToDriver && targetDriverId) {
+        try {
+          await lineClient.pushMessage({
+            to: targetDriverId,
+            messages: [
+              {
+                type: 'text',
+                text: `⚠️【媒合後取消訂單通知】\n訂單：#${order.id.slice(-4)}\n上車：${order.pickup_address}\n\n已取消本筆訂單，並依規範計違規 1 點、罰款 $100（目前累計違規：${penaltySummary.cancelPenaltyPoints} 點 / $${penaltySummary.cancelPenaltyAmount}）。如有特殊狀況請聯繫車隊幹部。`,
+              },
+            ],
+          });
+        } catch (drvPushErr: any) {
+          console.warn('[Trip Action driver_cancel] 推播司機 1:1 OA 通知失敗:', drvPushErr.message);
+        }
       }
 
       if (canPushToCustomer) {
@@ -998,7 +1047,7 @@ app.post('/api/driver/trip-action', async (req, res) => {
             messages: [
               {
                 type: 'text',
-                text: `⚠️【司機媒合後取消通知】\n司機：${driverName}${driverProfile?.plate_number ? ` (${driverProfile.plate_number})` : ''}\n訂單：#${order.id.slice(-4)}\n上車：${order.pickup_address}\n處置：已取消訂單並紀錄罰款 $100`,
+                text: `⚠️【司機媒合後取消通知】\n司機：${driverName}${driverProfile?.plate_number ? ` (${driverProfile.plate_number})` : ''}\n訂單：#${order.id.slice(-4)}\n上車：${order.pickup_address}\n處置：已取消訂單並自動計違規 1 點 / 罰款 $100（累計：${penaltySummary.cancelPenaltyPoints} 點 / $${penaltySummary.cancelPenaltyAmount}）`,
               },
             ],
           });
@@ -1010,7 +1059,9 @@ app.post('/api/driver/trip-action', async (req, res) => {
       return res.json({
         success: true,
         penaltyAmount: 100,
-        message: '已取消本筆訂單（已紀錄違約取消罰款 $100）。',
+        cancelPenaltyPoints: penaltySummary.cancelPenaltyPoints,
+        cancelPenaltyAmount: penaltySummary.cancelPenaltyAmount,
+        message: `已取消本筆訂單，並計違規 1 點 / 罰款 $100（累計 ${penaltySummary.cancelPenaltyPoints} 點 / $${penaltySummary.cancelPenaltyAmount}）。`,
       });
     } else if (action === 'completed') {
       // 司機回報乘客下車 (結單)
@@ -1603,24 +1654,38 @@ app.get('/api/driver/:userId', async (req, res) => {
 
 app.post('/api/driver/register', async (req, res) => {
   try {
-    const { userId, displayName, plateNumber, carColor, carBrand, phone, notes } = req.body;
+    const {
+      userId,
+      lineId,
+      displayName,
+      plateNumber,
+      carColor,
+      carBrand,
+      phone,
+      notes,
+      driverLicensePhoto,
+      vehicleRegistrationPhoto,
+    } = req.body;
     if (!userId || !displayName || !plateNumber || !carColor || !carBrand) {
       return res.status(400).json({ error: '請填妥所有必要欄位' });
     }
 
     const driver = await upsertDriver({
       line_user_id: userId,
+      line_id: lineId !== undefined ? String(lineId).trim() : undefined,
       display_name: displayName,
       plate_number: plateNumber,
       car_color: carColor,
       car_brand: carBrand,
       phone: phone || null,
       notes: notes || '🚭 禁菸 🚯 禁食 🤮 嘔吐加收3000',
+      driver_license_photo: driverLicensePhoto !== undefined ? driverLicensePhoto : undefined,
+      vehicle_registration_photo: vehicleRegistrationPhoto !== undefined ? vehicleRegistrationPhoto : undefined,
       registered: true,
       status: 'active',
     });
 
-    console.log(`[Driver API] 司機 ${userId} (${displayName}) 透過 LIFF 完成登記！`);
+    console.log(`[Driver API] 司機 ${userId} (${displayName}) 完成登記！(LINE ID: ${lineId || '未填'}, 駕照: ${driver.driver_license_photo ? '已傳' : '未傳'}, 行照: ${driver.vehicle_registration_photo ? '已傳' : '未傳'})`);
 
     // 自動為註冊完成的司機綁定專屬司機 Rich Menu
     linkDriverRichMenu(userId).catch((rmErr: any) => {
@@ -1646,6 +1711,86 @@ app.post('/api/driver/register', async (req, res) => {
     }
   } catch (err: any) {
     console.error('[Driver API Error]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 管理後台 API：取得司機名冊、證件上傳狀態、補單點數與違規取消計點明細表
+app.get('/api/admin/drivers', async (_req, res) => {
+  try {
+    const drivers = await listAllDrivers();
+    const penaltyLogs: Array<{
+      id: string;
+      driver_id: string;
+      driver_name: string;
+      plate_number: string;
+      line_id: string;
+      order_id: string;
+      pickup_address: string | null;
+      reason: string;
+      points: number;
+      amount: number;
+      created_at: string;
+    }> = [];
+
+    for (const d of drivers) {
+      for (const rec of d.penalty_records || []) {
+        penaltyLogs.push({
+          id: rec.id,
+          driver_id: d.line_user_id,
+          driver_name: d.display_name || '未命名司機',
+          plate_number: d.plate_number || '-',
+          line_id: d.line_id || '-',
+          order_id: rec.order_id,
+          pickup_address: rec.pickup_address || null,
+          reason: rec.reason,
+          points: rec.points,
+          amount: rec.amount,
+          created_at: rec.created_at,
+        });
+      }
+    }
+
+    penaltyLogs.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+
+    const summary = {
+      totalDrivers: drivers.length,
+      docsCompleteCount: drivers.filter((d) => Boolean(d.driver_license_photo && d.vehicle_registration_photo)).length,
+      totalCompensationPoints: drivers.reduce((s, d) => s + Number(d.compensation_points || 0), 0),
+      totalPenaltyPoints: drivers.reduce((s, d) => s + Number(d.cancel_penalty_points || 0), 0),
+      totalPenaltyAmount: drivers.reduce((s, d) => s + Number(d.cancel_penalty_amount || 0), 0),
+    };
+
+    res.json({ success: true, summary, drivers, penaltyLogs });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 管理後台 API：幹部手動調整司機補單點數或違規取消計點
+app.post('/api/admin/drivers/:driverId/points', async (req, res) => {
+  try {
+    const { driverId } = req.params;
+    const { compensationDelta, penaltyDelta, reason } = req.body || {};
+
+    let updatedDriver = await getDriverProfile(driverId);
+    if (!updatedDriver) {
+      return res.status(404).json({ error: '找不到該位司機資料' });
+    }
+
+    if (typeof compensationDelta === 'number' && compensationDelta !== 0) {
+      await addDriverCompensationPoint(driverId, compensationDelta);
+      updatedDriver = (await getDriverProfile(driverId)) || updatedDriver;
+    }
+
+    if (typeof penaltyDelta === 'number' && penaltyDelta !== 0) {
+      updatedDriver =
+        (await adjustDriverCancelPenalty(driverId, penaltyDelta, penaltyDelta * 100, reason)) ||
+        updatedDriver;
+    }
+
+    res.json({ success: true, driver: updatedDriver });
+  } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
 });

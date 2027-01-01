@@ -3,6 +3,8 @@
 
   let customers = [];
   let landmarksCache = [];
+  let driversCache = [];
+  let penaltyLogsCache = [];
 
   function escapeHtml(str) {
     if (!str) return '';
@@ -32,6 +34,7 @@
   // ==============================================================
   const tabs = [
     { key: 'today', btnId: 'admin-tab-today', panelId: 'admin-panel-today', onOpen: loadTodayOrders },
+    { key: 'drivers', btnId: 'admin-tab-drivers', panelId: 'admin-panel-drivers', onOpen: loadDriversRoster },
     { key: 'landmarks', btnId: 'admin-tab-landmarks', panelId: 'admin-panel-landmarks', onOpen: loadLandmarks },
     { key: 'regular', btnId: 'admin-tab-regular', panelId: 'admin-panel-regular', onOpen: loadRegularCustomers },
     { key: 'modules', btnId: 'admin-tab-modules', panelId: 'admin-panel-modules' },
@@ -159,6 +162,260 @@
   }
 
   document.getElementById('btn-refresh-today-orders')?.addEventListener('click', loadTodayOrders);
+
+  // ==============================================================
+  // 2.5 司機名冊、證件檢視與違規取消計點表格 (GET /api/admin/drivers)
+  // ==============================================================
+  function openDocPhotoModal(title, src) {
+    const modal = document.getElementById('admin-doc-photo-modal');
+    const titleEl = document.getElementById('admin-doc-modal-title');
+    const imgEl = document.getElementById('admin-doc-modal-img');
+    if (!modal || !imgEl || !src) return;
+    if (titleEl) titleEl.textContent = title || '證件照片檢視';
+    imgEl.src = src;
+    modal.classList.remove('hidden');
+  }
+
+  function closeDocPhotoModal() {
+    const modal = document.getElementById('admin-doc-photo-modal');
+    if (modal) modal.classList.add('hidden');
+  }
+
+  document.getElementById('btn-close-doc-modal')?.addEventListener('click', closeDocPhotoModal);
+  document.getElementById('admin-doc-photo-modal')?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) closeDocPhotoModal();
+  });
+
+  async function adjustDriverPoints(driverId, payload) {
+    try {
+      const res = await fetch(`/api/admin/drivers/${encodeURIComponent(driverId)}/points`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || '更新點數失敗');
+        return;
+      }
+      showCopyTooltip('✅ 點數紀錄已更新');
+      await loadDriversRoster();
+    } catch {
+      alert('網路異常，更新點數失敗');
+    }
+  }
+
+  function renderDriversTable() {
+    const tbody = document.getElementById('admin-drivers-table-body');
+    const searchVal = (document.getElementById('admin-drivers-search')?.value || '').trim().toLowerCase();
+    if (!tbody) return;
+
+    const filtered = searchVal
+      ? driversCache.filter((d) =>
+          [d.display_name, d.line_id, d.phone, d.plate_number, d.car_brand, d.line_user_id]
+            .filter(Boolean)
+            .some((v) => String(v).toLowerCase().includes(searchVal))
+        )
+      : driversCache;
+
+    if (filtered.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="6" class="py-10 text-center text-neutral-400">查無符合條件的司機資料</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = filtered
+      .map((d) => {
+        const compPts = Number(d.compensation_points || 0);
+        const penPts = Number(d.cancel_penalty_points || 0);
+        const penAmt = Number(d.cancel_penalty_amount || 0);
+        const hasLicense = Boolean(d.driver_license_photo);
+        const hasReg = Boolean(d.vehicle_registration_photo);
+
+        return `
+          <tr class="hover:bg-[#1B1B22] transition">
+            <td class="py-3 px-3.5 align-top">
+              <p class="font-black text-white text-sm">${escapeHtml(d.display_name || '未命名司機')}</p>
+              <p class="text-[10px] font-mono text-neutral-500 mt-0.5 truncate max-w-[140px]" title="${escapeHtml(d.line_user_id)}">${escapeHtml(d.line_user_id)}</p>
+            </td>
+            <td class="py-3 px-3.5 align-top space-y-0.5">
+              <p class="font-mono font-bold text-[#C7FF2E]">${d.line_id ? escapeHtml(d.line_id) : '<span class="text-neutral-500">未填 LINE ID</span>'}</p>
+              <p class="text-neutral-300">${d.phone ? escapeHtml(d.phone) : '<span class="text-neutral-500">未填電話</span>'}</p>
+            </td>
+            <td class="py-3 px-3.5 align-top space-y-0.5">
+              <p class="font-mono font-black text-white">${escapeHtml(d.plate_number || '-')}</p>
+              <p class="text-neutral-400">${escapeHtml([d.car_brand, d.car_color].filter(Boolean).join(' · ') || '-')}</p>
+            </td>
+            <td class="py-3 px-3.5 align-top">
+              <div class="flex flex-wrap gap-1.5">
+                ${hasLicense
+                  ? `<button type="button" data-view-doc="license" data-driver-id="${escapeHtml(d.line_user_id)}" class="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-emerald-300 font-bold cursor-pointer">🪪 看駕照</button>`
+                  : '<span class="px-2 py-1 rounded-lg bg-[#202028] text-neutral-500 font-bold">駕照未傳</span>'}
+                ${hasReg
+                  ? `<button type="button" data-view-doc="reg" data-driver-id="${escapeHtml(d.line_user_id)}" class="px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-300 font-bold cursor-pointer">📄 看行照</button>`
+                  : '<span class="px-2 py-1 rounded-lg bg-[#202028] text-neutral-500 font-bold">行照未傳</span>'}
+              </div>
+            </td>
+            <td class="py-3 px-3.5 align-top text-center">
+              <div class="inline-flex items-center gap-1.5">
+                <button type="button" data-comp-delta="-1" data-driver-id="${escapeHtml(d.line_user_id)}" class="w-6 h-6 rounded-lg bg-[#24242E] hover:bg-[#323240] text-neutral-200 font-black cursor-pointer" title="扣除 1 點補單點數">−</button>
+                <span class="min-w-[44px] font-black text-[#C7FF2E] text-sm">${compPts} 點</span>
+                <button type="button" data-comp-delta="1" data-driver-id="${escapeHtml(d.line_user_id)}" class="w-6 h-6 rounded-lg bg-[#24242E] hover:bg-[#323240] text-[#C7FF2E] font-black cursor-pointer" title="核發 1 點補單點數">＋</button>
+              </div>
+            </td>
+            <td class="py-3 px-3.5 align-top text-center">
+              <div class="flex flex-col items-center gap-1">
+                <div class="inline-flex items-center gap-1.5">
+                  <button type="button" data-pen-delta="-1" data-driver-id="${escapeHtml(d.line_user_id)}" class="w-6 h-6 rounded-lg bg-[#24242E] hover:bg-[#323240] text-neutral-200 font-black cursor-pointer" title="審核免罰（撤銷 1 點 / -$100）">−</button>
+                  <span class="min-w-[54px] font-black ${penPts > 0 ? 'text-rose-400' : 'text-neutral-400'} text-sm">${penPts} 點</span>
+                  <button type="button" data-pen-delta="1" data-driver-id="${escapeHtml(d.line_user_id)}" class="w-6 h-6 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 font-black cursor-pointer" title="手動補記 1 點 / +$100">＋</button>
+                </div>
+                <span class="text-[11px] font-bold ${penAmt > 0 ? 'text-amber-300' : 'text-neutral-500'}">累計罰款 $${penAmt.toLocaleString()}</span>
+              </div>
+            </td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    tbody.querySelectorAll('[data-view-doc]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const kind = btn.getAttribute('data-view-doc');
+        const id = btn.getAttribute('data-driver-id');
+        const drv = driversCache.find((x) => x.line_user_id === id);
+        if (!drv) return;
+        if (kind === 'license' && drv.driver_license_photo) {
+          openDocPhotoModal(`🪪 ${drv.display_name || '司機'} (${drv.plate_number || '-'}) — 駕照`, drv.driver_license_photo);
+        } else if (kind === 'reg' && drv.vehicle_registration_photo) {
+          openDocPhotoModal(`📄 ${drv.display_name || '司機'} (${drv.plate_number || '-'}) — 行照`, drv.vehicle_registration_photo);
+        }
+      });
+    });
+
+    tbody.querySelectorAll('[data-comp-delta]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-driver-id');
+        const delta = Number(btn.getAttribute('data-comp-delta'));
+        if (!id || !delta) return;
+        adjustDriverPoints(id, { compensationDelta: delta });
+      });
+    });
+
+    tbody.querySelectorAll('[data-pen-delta]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-driver-id');
+        const delta = Number(btn.getAttribute('data-pen-delta'));
+        if (!id || !delta) return;
+        const msg = delta > 0
+          ? '確定要手動補記該司機 +1 違規點（罰款 +$100）嗎？'
+          : '確定要審核撤銷該司機 1 違規點（罰款 -$100）嗎？';
+        if (!confirm(msg)) return;
+        adjustDriverPoints(id, { penaltyDelta: delta });
+      });
+    });
+  }
+
+  function renderPenaltyLogsTable() {
+    const tbody = document.getElementById('admin-penalty-logs-body');
+    const countEl = document.getElementById('admin-penalty-logs-count');
+    if (countEl) countEl.textContent = `${penaltyLogsCache.length} 筆`;
+    if (!tbody) return;
+
+    if (penaltyLogsCache.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="7" class="py-8 text-center text-neutral-400">目前尚無司機媒合後取消計點紀錄</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = penaltyLogsCache
+      .map((rec) => {
+        const timeStr = rec.created_at
+          ? new Date(rec.created_at).toLocaleString('zh-TW', { hour12: false })
+          : '-';
+        const orderShort = rec.order_id === 'ADMIN_ADJUST' ? '幹部調整' : `#${String(rec.order_id).slice(-4)}`;
+        const isDeduction = Number(rec.points) < 0;
+        const ptsBadge = isDeduction
+          ? `<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 font-black">${rec.points} 點</span>`
+          : `<span class="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 font-black">+${rec.points} 點</span>`;
+        const amtText = Number(rec.amount) < 0 ? `-$${Math.abs(Number(rec.amount))}` : `$${Number(rec.amount)}`;
+
+        return `
+          <tr class="hover:bg-[#1B1B22] transition">
+            <td class="py-2.5 px-3.5 whitespace-nowrap text-neutral-300">${escapeHtml(timeStr)}</td>
+            <td class="py-2.5 px-3.5 font-bold text-white">${escapeHtml(rec.driver_name)} <span class="text-neutral-400 font-mono">(${escapeHtml(rec.plate_number)})</span></td>
+            <td class="py-2.5 px-3.5 font-mono text-[#C7FF2E]">${escapeHtml(rec.line_id)}</td>
+            <td class="py-2.5 px-3.5 font-mono text-neutral-300">${escapeHtml(orderShort)}</td>
+            <td class="py-2.5 px-3.5 text-neutral-300">${escapeHtml(rec.pickup_address ? `${rec.pickup_address}｜${rec.reason}` : rec.reason)}</td>
+            <td class="py-2.5 px-3.5 text-center">${ptsBadge}</td>
+            <td class="py-2.5 px-3.5 text-right font-black ${isDeduction ? 'text-emerald-300' : 'text-amber-300'}">${amtText}</td>
+          </tr>
+        `;
+      })
+      .join('');
+  }
+
+  async function loadDriversRoster() {
+    const tbody = document.getElementById('admin-drivers-table-body');
+    try {
+      const res = await fetch('/api/admin/drivers');
+      const data = await res.json();
+      driversCache = data.drivers || [];
+      penaltyLogsCache = data.penaltyLogs || [];
+      const s = data.summary || {};
+
+      const setText = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = String(val);
+      };
+      setText('kpi-drv-total', s.totalDrivers || 0);
+      setText('kpi-drv-docs', s.docsCompleteCount || 0);
+      setText('kpi-drv-comp', `${s.totalCompensationPoints || 0} 點`);
+      setText('kpi-drv-pen-pts', `${s.totalPenaltyPoints || 0} 點`);
+      setText('kpi-drv-pen-amt', `$${Number(s.totalPenaltyAmount || 0).toLocaleString()}`);
+
+      renderDriversTable();
+      renderPenaltyLogsTable();
+    } catch {
+      if (tbody) {
+        tbody.innerHTML = '<tr><td colspan="6" class="py-8 text-center text-rose-400">載入司機名冊失敗</td></tr>';
+      }
+    }
+  }
+
+  function exportDriversCsv() {
+    if (!driversCache.length) {
+      alert('目前尚無司機資料可匯出');
+      return;
+    }
+    const headers = ['司機姓名', 'LINE ID', 'LINE User ID', '電話', '車牌', '廠牌型號', '車色', '駕照上傳', '行照上傳', '補單點數', '違規取消計點', '累計罰款'];
+    const csvEsc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows = driversCache.map((d) => [
+      d.display_name || '',
+      d.line_id || '',
+      d.line_user_id || '',
+      d.phone || '',
+      d.plate_number || '',
+      d.car_brand || '',
+      d.car_color || '',
+      d.driver_license_photo ? '已上傳' : '未上傳',
+      d.vehicle_registration_photo ? '已上傳' : '未上傳',
+      Number(d.compensation_points || 0),
+      Number(d.cancel_penalty_points || 0),
+      Number(d.cancel_penalty_amount || 0),
+    ].map(csvEsc).join(','));
+
+    const bom = '\uFEFF';
+    const blob = new Blob([bom + [headers.map(csvEsc).join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `flow-taxi-drivers-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showCopyTooltip('📥 已匯出司機名冊與計點 CSV');
+  }
+
+  document.getElementById('btn-refresh-drivers')?.addEventListener('click', loadDriversRoster);
+  document.getElementById('btn-export-drivers-csv')?.addEventListener('click', exportDriversCsv);
+  document.getElementById('admin-drivers-search')?.addEventListener('input', renderDriversTable);
 
   // ==============================================================
   // 3. 永久大地標上車點知識庫 (GET/POST/DELETE /api/admin/landmarks)

@@ -114,10 +114,22 @@
           <p class="t-error-msg">請輸入車輛顏色（供乘客上車辨識）</p>
         </div>
 
-        <!-- 5. 聯絡電話 (選填) -->
+        <!-- 5. LINE ID -->
+        <div class="t-input-wrap" id="wrap-line-id">
+          <label class="block text-xs font-bold uppercase tracking-wider text-[#D4D4D8] mb-1.5" for="lineId">
+            5. LINE ID
+          </label>
+          <div class="t-input driver-input-box">
+            <input type="text" id="lineId" placeholder="例如：flow_driver88（LINE 個人帳號 ID）" required
+                   class="w-full bg-transparent px-4 py-3 text-base text-[#F3F4F6] placeholder-[#71717A] outline-none rounded-xl">
+          </div>
+          <p class="t-error-msg">請輸入您的 LINE ID（方便車隊幹部聯繫核對）</p>
+        </div>
+
+        <!-- 6. 聯絡電話 (選填) -->
         <div class="t-input-wrap" id="wrap-phone">
           <label class="block text-xs font-bold uppercase tracking-wider text-[#D4D4D8] mb-1.5" for="phone">
-            5. 聯絡電話 (選填)
+            6. 聯絡電話 (選填)
           </label>
           <div class="t-input driver-input-box">
             <input type="tel" id="phone" placeholder="0912-345-678"
@@ -125,11 +137,73 @@
           </div>
         </div>
 
-        <!-- 6. 車內備註 / 乘車提醒事項 -->
+        <!-- 7. 駕照照片上傳 -->
+        <div class="t-input-wrap" id="wrap-license-photo">
+          <div class="flex items-center justify-between mb-1.5">
+            <label class="block text-xs font-bold uppercase tracking-wider text-[#D4D4D8]" for="driverLicenseInput">
+              7. 上傳駕照照片
+            </label>
+            <span class="text-[11px] text-[#71717A]">僅供車隊審核建檔</span>
+          </div>
+          <div class="t-input driver-input-box p-3 rounded-2xl">
+            <input type="file" id="driverLicenseInput" accept="image/*" class="hidden">
+            <div id="license-upload-empty" class="flex flex-col items-center justify-center gap-2 py-4 border border-dashed border-[#343442] rounded-xl cursor-pointer hover:border-[#C7FF2E]/60 transition" onclick="document.getElementById('driverLicenseInput').click()">
+              <span class="text-2xl">🪪</span>
+              <span class="text-sm font-bold text-[#F3F4F6]">點擊拍照或選擇「駕照」照片</span>
+              <span class="text-[11px] text-[#A1A1AA]">支援手機相機直接拍攝或相簿選取</span>
+            </div>
+            <div id="license-upload-preview" class="hidden space-y-2.5">
+              <div class="relative rounded-xl overflow-hidden border border-[#2F2F3A] bg-[#0F0F12]">
+                <img id="license-preview-img" src="" alt="駕照預覽" class="w-full max-h-48 object-contain mx-auto">
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-bold text-[#C7FF2E]">✅ 已選取駕照照片</span>
+                <div class="flex items-center gap-2">
+                  <button type="button" onclick="document.getElementById('driverLicenseInput').click()" class="px-3 py-1.5 rounded-lg bg-[#24242E] hover:bg-[#30303C] text-xs font-bold text-[#F3F4F6] cursor-pointer">重新上傳</button>
+                  <button type="button" onclick="clearDocumentPhoto('license')" class="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-xs font-bold text-rose-300 cursor-pointer">移除</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <p class="t-error-msg">請上傳清晰的駕照照片</p>
+        </div>
+
+        <!-- 8. 行照照片上傳 -->
+        <div class="t-input-wrap" id="wrap-reg-photo">
+          <div class="flex items-center justify-between mb-1.5">
+            <label class="block text-xs font-bold uppercase tracking-wider text-[#D4D4D8]" for="vehicleRegInput">
+              8. 上傳行照照片
+            </label>
+            <span class="text-[11px] text-[#71717A]">僅供車隊審核建檔</span>
+          </div>
+          <div class="t-input driver-input-box p-3 rounded-2xl">
+            <input type="file" id="vehicleRegInput" accept="image/*" class="hidden">
+            <div id="reg-upload-empty" class="flex flex-col items-center justify-center gap-2 py-4 border border-dashed border-[#343442] rounded-xl cursor-pointer hover:border-[#C7FF2E]/60 transition" onclick="document.getElementById('vehicleRegInput').click()">
+              <span class="text-2xl">📄</span>
+              <span class="text-sm font-bold text-[#F3F4F6]">點擊拍照或選擇「行照」照片</span>
+              <span class="text-[11px] text-[#A1A1AA]">支援手機相機直接拍攝或相簿選取</span>
+            </div>
+            <div id="reg-upload-preview" class="hidden space-y-2.5">
+              <div class="relative rounded-xl overflow-hidden border border-[#2F2F3A] bg-[#0F0F12]">
+                <img id="reg-preview-img" src="" alt="行照預覽" class="w-full max-h-48 object-contain mx-auto">
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-bold text-[#C7FF2E]">✅ 已選取行照照片</span>
+                <div class="flex items-center gap-2">
+                  <button type="button" onclick="document.getElementById('vehicleRegInput').click()" class="px-3 py-1.5 rounded-lg bg-[#24242E] hover:bg-[#30303C] text-xs font-bold text-[#F3F4F6] cursor-pointer">重新上傳</button>
+                  <button type="button" onclick="clearDocumentPhoto('reg')" class="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-xs font-bold text-rose-300 cursor-pointer">移除</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <p class="t-error-msg">請上傳清晰的行照照片</p>
+        </div>
+
+        <!-- 9. 車內備註 / 乘車提醒事項 -->
         <div class="t-input-wrap" id="wrap-notes">
           <div class="flex items-center justify-between mb-1.5">
             <label class="block text-xs font-bold uppercase tracking-wider text-[#D4D4D8]" for="driverNotes">
-              6. 車內備註 / 提醒事項 (選填)
+              9. 車內備註 / 提醒事項 (選填)
             </label>
             <div class="flex items-center gap-2">
               <span id="notesCharCount" class="text-[10px] font-mono text-[#A1A1AA] font-semibold">0 / 150</span>
@@ -218,8 +292,16 @@
               <td id="res-color" class="py-2.5 px-4 font-medium"></td>
             </tr>
             <tr>
+              <td class="py-2.5 px-4 font-medium text-[#A1A1AA]">LINE ID</td>
+              <td id="res-line-id" class="py-2.5 px-4 font-mono font-bold text-[#F3F4F6]"></td>
+            </tr>
+            <tr class="bg-[#1A1A20]/60">
               <td class="py-2.5 px-4 font-medium text-[#A1A1AA]">聯絡電話</td>
               <td id="res-phone" class="py-2.5 px-4 font-medium text-[#D4D4D8]"></td>
+            </tr>
+            <tr>
+              <td class="py-2.5 px-4 font-medium text-[#A1A1AA]">駕照 / 行照</td>
+              <td id="res-docs" class="py-2.5 px-4 font-bold text-[#C7FF2E]"></td>
             </tr>
             <tr class="bg-[#1A1A20]/60">
               <td class="py-2.5 px-4 font-medium text-[#A1A1AA]">車內提醒</td>
