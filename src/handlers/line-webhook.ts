@@ -3,7 +3,20 @@ import { getLineClient } from '../services/line-client.js';
 import { query } from '../db/index.js';
 import { env, getAppBaseUrl } from '../config/env.js';
 import { parseDriverRegistrationText } from '../services/driver-parser.js';
-import { parseCustomerOrderMessage } from '../services/order-parser.js';
+import { parseCustomerOrderMessage, ParsedCustomerOrder } from '../services/order-parser.js';
+import {
+  detectAmbiguousPickupLandmark,
+  setPendingClarification,
+  getPendingClarification,
+  clearPendingClarification,
+  mergePickupWithClarification,
+  createPickupClarificationMessage,
+} from '../services/pickup-clarification.js';
+import {
+  downloadAndStoreLineImage,
+  forwardTripPhotoToPassenger,
+  forwardTripPhotoToDriver,
+} from '../services/trip-photo.js';
 import { upsertDriver, getDriverById, addDriverCompensationPoint } from '../db/queries/drivers.js';
 import {
   createDriverRegisterFlexMessage,
@@ -95,6 +108,198 @@ import {
 } from '../services/customer-intent.js';
 
 type WebhookEvent = webhook.Event;
+
+/**
+ * 共用建單、估價、預約判定與司機群組派單廣播流程（直接建單與大地標追問補充完成皆呼叫此函式）
+ */
+async function dispatchCustomerOrderFromParsed(params: {
+  lineClient: messagingApi.MessagingApiClient;
+  replyToken: string;
+  customerId?: string;
+  parsedOrder: ParsedCustomerOrder;
+  overridePickupAddress?: string;
+  overridePickupCoords?: { lat: number; lng: number } | null;
+}): Promise<void> {
+  const { lineClient, replyToken, customerId, parsedOrder, overridePickupAddress, overridePickupCoords } = params;
+  const pickupAddr = (overridePickupAddress || parsedOrder.pickupAddress || '').trim();
+  const dropoffAddr = (parsedOrder.dropoffAddress || '').trim();
+  const passengerCount = parsedOrder.passengerCount;
+  const scheduledTimeText = parsedOrder.scheduledTimeText;
+  const customerName = parsedOrder.customerName;
+  const customerNote = parsedOrder.note;
+  const serviceType = parsedOrder.serviceType;
+  const luggage = parsedOrder.luggage;
+  const flightNumber = parsedOrder.flightNumber;
+  const airportTransferType = parsedOrder.airportTransferType;
+
+  // 1. 立即回覆乘客：正在聯絡司機中，1 分鐘內將回覆
+  await lineClient.replyMessage({
+    replyToken,
+    messages: [
+      {
+        type: 'text',
+        text: serviceType === 'airport'
+          ? '已收到您的機場預約需求，正在為您安排合適車型與司機，1 分鐘內將回覆 ✈️'
+          : `已確認上車地點：${pickupAddr}\n正在聯絡司機中，1 分鐘內將回覆 🚕`,
+      },
+    ],
+  });
+
+  // 2. 非同步進行 Geocoding、建單與群組廣播 (不卡住 reply)
+  (async () => {
+    try {
+      try {
+        if (customerId && env.DATABASE_URL) {
+          const displayName = customerName || 'LINE 乘客';
+          await query(
+            `INSERT INTO customers (line_user_id, display_name) VALUES ($1, $2) ON CONFLICT (line_user_id) DO UPDATE SET display_name = EXCLUDED.display_name WHERE customers.display_name = 'LINE 乘客' OR customers.display_name IS NULL;`,
+            [customerId, displayName]
+          );
+        }
+      } catch (cErr: any) {
+        console.warn('[Line Webhook] Customer upsert warning:', cErr.message);
+      }
+
+      // 優先使用乘客傳送的 LINE 精準定位座標；否則呼叫 Geocoding
+      const pickupGeo =
+        overridePickupCoords && !isNaN(overridePickupCoords.lat) && !isNaN(overridePickupCoords.lng)
+          ? { lat: overridePickupCoords.lat, lng: overridePickupCoords.lng, formattedAddress: pickupAddr }
+          : await geocodeAddress(pickupAddr);
+
+      // 常客固定上下車地點與固定金額判斷
+      const matchedRegular = await matchRegularCustomerRoute({
+        customerId,
+        pickupAddress: pickupAddr,
+        dropoffAddress: dropoffAddr,
+      });
+
+      const hasDetailedDropoff = isDetailedDropoffAddress(dropoffAddr);
+      let fareResult: any = undefined;
+      let dropoffGeo: any = null;
+      let fixedRoute: string | null = null;
+
+      if (matchedRegular) {
+        if (dropoffAddr) {
+          dropoffGeo = await geocodeAddress(dropoffAddr).catch(() => null);
+        }
+        fixedRoute = matchedRegular.fixed_route || null;
+        fareResult = {
+          estimatedFare: matchedRegular.fixed_fare,
+          distanceKm: 0,
+          fareBreakdown: fixedRoute
+            ? `常客固定金額｜固定路線：${fixedRoute}`
+            : '常客固定金額',
+        };
+        console.log(
+          `[Line Webhook] 🌟 命中常客固定路線 (${matchedRegular.customer_name}): 固定車資 $${matchedRegular.fixed_fare}, 固定路線: ${fixedRoute || '無'}`
+        );
+      } else if (hasDetailedDropoff) {
+        dropoffGeo = await geocodeAddress(dropoffAddr);
+        fareResult = calculateFare(
+          serviceType,
+          pickupGeo.lat, pickupGeo.lng,
+          dropoffGeo.lat, dropoffGeo.lng
+        );
+        console.log(`[Line Webhook] 預估車資(${serviceType}): $${fareResult.estimatedFare} (${fareResult.distanceKm}km, ${fareResult.fareBreakdown})`);
+      } else {
+        console.log('[Line Webhook] 乘客未提供詳細下車地址，接單不顯示金額，待司機回報下車時必填');
+      }
+
+      // 解析乘車時間：沒填或距離現在 <= 30 分鐘一律判定為即時單；僅 > 30 分鐘才視為預約單
+      const parsedReservation = parseScheduledTimeString(scheduledTimeText);
+      const isReservation = Boolean(parsedReservation?.isReservation);
+      const scheduledDate = isReservation ? (parsedReservation?.date || null) : null;
+      const effectiveScheduledText = isReservation
+        ? (parsedReservation?.formattedText || scheduledTimeText)
+        : undefined;
+
+      // 組合訂單備註（即時單絕不寫入 scheduled_time 與「預約時間:」）
+      const noteParts: string[] = [];
+      if (serviceType === 'airport') {
+        noteParts.push(`✈️ 機場預約${airportTransferType ? `(${airportTransferType})` : ''}`);
+      }
+      if (flightNumber) noteParts.push(`航班: ${flightNumber}`);
+      if (luggage) noteParts.push(`🧳 行李: ${luggage}`);
+      if (customerName) noteParts.push(`乘客: ${customerName}`);
+      if (isReservation && effectiveScheduledText) {
+        noteParts.push(`預約時間: ${effectiveScheduledText}`);
+      }
+      if (customerNote) noteParts.push(`備註: ${customerNote}`);
+      const finalOrderNote = noteParts.length > 0 ? noteParts.join(' | ') : undefined;
+
+      const newOrder = await createOrder({
+        customer_id: customerId || 'UNKNOWN_CUSTOMER',
+        service_type: serviceType,
+        pickup_address: pickupAddr,
+        pickup_lat: pickupGeo.lat,
+        pickup_lng: pickupGeo.lng,
+        dropoff_address: dropoffAddr || undefined,
+        dropoff_lat: dropoffGeo ? dropoffGeo.lat : undefined,
+        dropoff_lng: dropoffGeo ? dropoffGeo.lng : undefined,
+        passenger_count: passengerCount || 1,
+        scheduled_time: scheduledDate,
+        distance_km: fareResult && fareResult.distanceKm ? fareResult.distanceKm : undefined,
+        fare: fareResult ? fareResult.estimatedFare : undefined,
+        fixed_route: fixedRoute || undefined,
+        note: finalOrderNote,
+      });
+
+      console.log(`[Line Webhook] 訂單 ${newOrder.id} 建立成功！(類型: ${serviceType}, 預約單: ${isReservation}, 行李: ${luggage || '無'})`);
+
+      const bidUrl = env.LIFF_ID
+        ? `https://liff.line.me/${env.LIFF_ID}/driver/bid?orderId=${newOrder.id}`
+        : `${getAppBaseUrl()}/driver/bid?orderId=${newOrder.id}`;
+      const shortTripUrl = env.LIFF_ID
+        ? `https://liff.line.me/${env.LIFF_ID}/driver/short-trip?orderId=${newOrder.id}`
+        : `${getAppBaseUrl()}/driver/short-trip?orderId=${newOrder.id}`;
+
+      const reservationAction = isReservation
+        ? evaluateReservationDispatchAction(newOrder)
+        : 'immediate';
+
+      if (isReservation && reservationAction === 'wait_for_10h') {
+        console.log(
+          `[Line Webhook] 📅 預約單 ${newOrder.id} 距離上車時間 (${effectiveScheduledText}) 超過 10 小時，已排入系統排程，將於上車前 10 小時自動在聊天室跳出派單 Flex Message！`
+        );
+      } else {
+        await markReservationBroadcasted(newOrder.id);
+
+        const targetGroupId = env.DRIVER_GROUP_ID || 'C5179346ac8b2f3312cabe051ca818355';
+        if (targetGroupId) {
+          const dispatchFlex = createGroupDispatchOrderFlexMessage({
+            orderId: newOrder.id,
+            pickupAddress: pickupAddr,
+            dropoffAddress: dropoffAddr || undefined,
+            passengerCount: passengerCount || 1,
+            scheduledTimeText: effectiveScheduledText,
+            isReservation: isReservation,
+            serviceType: serviceType,
+            luggage: luggage,
+            flightNumber: flightNumber,
+            airportTransferType: airportTransferType,
+            note: customerNote,
+            estimatedFare: fareResult ? fareResult.estimatedFare : undefined,
+            fareBreakdown: fareResult ? fareResult.fareBreakdown : undefined,
+            distanceKm: fareResult ? fareResult.distanceKm : undefined,
+            fixedRoute: fixedRoute || extractFixedRoute(newOrder),
+            bidUrl,
+            shortTripUrl: !dropoffAddr ? shortTripUrl : undefined,
+          });
+
+          await lineClient.pushMessage({
+            to: targetGroupId,
+            messages: [dispatchFlex],
+          });
+          console.log(`[Line Webhook] 成功向司機群組 ${targetGroupId} 廣播派單卡片！`);
+        }
+
+        await dispatchEngine.startDispatch(newOrder.id, 30);
+      }
+    } catch (dispatchErr: any) {
+      console.error('[Line Webhook] 派單建立廣播失敗:', dispatchErr);
+    }
+  })();
+}
 
 export async function handleLineEvents(events: WebhookEvent[]) {
   const lineClient = getLineClient();
@@ -323,6 +528,56 @@ export async function handleLineEvents(events: WebhookEvent[]) {
                 text: '好的，已了解！本次取消補償資格已為您保留（方案與條件待訂），之後隨時傳送上車地點即可為您叫車 🚕',
               },
             ],
+          });
+          continue;
+        }
+
+        // 乘客在大地標追問點擊「周圍路名 / 出入口」選項
+        if (data.startsWith('action=clarify_pickup&') || data === 'action=clarify_pickup_skip' || data === 'action=clarify_pickup_type') {
+          if (data === 'action=clarify_pickup_type') {
+            await lineClient.replyMessage({
+              replyToken,
+              messages: [
+                {
+                  type: 'text',
+                  text: '✍️ 請直接打字告訴我您靠近哪一側、哪條路或明顯地標／超商，系統收到後立即為您派車！',
+                },
+              ],
+            });
+            continue;
+          }
+
+          if (!senderUserId) continue;
+          const draft = getPendingClarification(senderUserId);
+          if (!draft) {
+            await lineClient.replyMessage({
+              replyToken,
+              messages: [
+                {
+                  type: 'text',
+                  text: '⚠️ 這筆叫車草稿已逾時或已完成，請直接重新輸入您的上車與下車地點即可叫車！🚕',
+                },
+              ],
+            });
+            continue;
+          }
+
+          clearPendingClarification(senderUserId);
+          let finalPickup = draft.parsedOrder.pickupAddress;
+          if (data.startsWith('action=clarify_pickup&')) {
+            const params = new URLSearchParams(data);
+            const detail = params.get('detail') || '';
+            if (detail) {
+              finalPickup = mergePickupWithClarification(draft.parsedOrder.pickupAddress, detail);
+            }
+          }
+
+          await dispatchCustomerOrderFromParsed({
+            lineClient,
+            replyToken,
+            customerId: senderUserId,
+            parsedOrder: draft.parsedOrder,
+            overridePickupAddress: finalPickup,
           });
           continue;
         }
@@ -927,15 +1182,29 @@ export async function handleLineEvents(events: WebhookEvent[]) {
             }
           }
 
-          // 1:1 回覆司機確認訊息，下方附帶 Quick Reply 按鈕「客上」與「客人未出現」
+          // 1:1 回覆司機確認訊息，下方附帶 Quick Reply 按鈕：「拍現場照給乘客」「從相簿傳照片」「客上」「客人未出現」
           await lineClient.replyMessage({
             replyToken,
             messages: [
               {
                 type: 'text',
-                text: '✅ 已收到到點回報！系統已透過 1:1 OA 通知乘客「司機已抵達」，請耐心等候乘客上車。',
+                text: '✅ 已收到到點回報！系統已透過 1:1 OA 通知乘客「司機已抵達」。\n📸 您也可以直接按下方按鈕拍一張現場照片傳給乘客，方便更快會合喔！',
                 quickReply: {
                   items: [
+                    {
+                      type: 'action',
+                      action: {
+                        type: 'camera',
+                        label: '📸 拍現場照給乘客',
+                      },
+                    },
+                    {
+                      type: 'action',
+                      action: {
+                        type: 'cameraRoll',
+                        label: '🖼️ 從相簿傳照片',
+                      },
+                    },
                     {
                       type: 'action',
                       action: {
@@ -1417,6 +1686,42 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
               (text.includes('下車') || text.includes('目的') || text.includes('2.'))) ||
             text.includes('乘車預約單');
           const cancelIntent = classifyCancelIntent(text, { hasActiveOrder, hasWaitingOrder });
+
+          // C0. 若客人正處於「大地標上車點細部追問」草稿階段，優先吸收文字補充或取消草稿
+          const pendingClarification = customerIdForState
+            ? getPendingClarification(customerIdForState)
+            : null;
+          if (pendingClarification && !isExplicitOrderForm) {
+            if (cancelIntent === 'explicit_cancel' || cancelIntent === 'implicit_cancel') {
+              clearPendingClarification(customerIdForState!);
+              await lineClient.replyMessage({
+                replyToken,
+                messages: [
+                  {
+                    type: 'text',
+                    text: '✅ 已取消本次叫車，之後需要用車隨時傳送上車地點即可喔！🚕',
+                  },
+                ],
+              });
+              continue;
+            }
+
+            if (text.length >= 1 && text.length <= 80) {
+              clearPendingClarification(customerIdForState!);
+              const mergedPickup = mergePickupWithClarification(
+                pendingClarification.parsedOrder.pickupAddress,
+                text
+              );
+              await dispatchCustomerOrderFromParsed({
+                lineClient,
+                replyToken,
+                customerId: customerIdForState,
+                parsedOrder: pendingClarification.parsedOrder,
+                overridePickupAddress: mergedPickup,
+              });
+              continue;
+            }
+          }
 
           // C. 若客人剛被告知「超出服務範圍」，且 15 分鐘內還在追問 ➔ 保持靜默並轉真人（通報幹部群組）
           const recentOutOfArea = customerIdForState
@@ -2330,184 +2635,43 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
               continue;
             }
 
-            // 1. 立即回覆乘客：正在聯絡司機中，1 分鐘內將回覆
-            await lineClient.replyMessage({
-              replyToken,
-              messages: [
-                {
-                  type: 'text',
-                  text: serviceType === 'airport'
-                    ? '已收到您的機場預約需求，正在為您安排合適車型與司機，1 分鐘內將回覆 ✈️'
-                    : '正在聯絡司機中，1 分鐘內將回覆',
-                },
-              ],
-            });
-
-            // 非同步進行 Geocoding、建單與群組廣播 (不卡住 reply)
-            (async () => {
-              try {
-                // 確保 customer 存在 (若有填寫暱稱，自動更新顧客暱稱)
-                const customerId = userSource.userId;
-                try {
-                  if (customerId && env.DATABASE_URL) {
-                    const displayName = customerName || 'LINE 乘客';
-                    await query(
-                        `INSERT INTO customers (line_user_id, display_name) VALUES ($1, $2) ON CONFLICT (line_user_id) DO UPDATE SET display_name = EXCLUDED.display_name WHERE customers.display_name = 'LINE 乘客' OR customers.display_name IS NULL;`,
-                      [customerId, displayName]
-                    );
-                  }
-                } catch (cErr: any) {
-                  console.warn('[Line Webhook] Customer upsert warning:', cErr.message);
-                }
-
-                // 呼叫 Google Geocoding 取得上車點經緯度
-                const pickupGeo = await geocodeAddress(pickupAddr);
-
-                // 需求 1: 常客固定上下車地點與固定金額判斷
-                // 若上下車地點皆與常客設定相符，使用固定金額與固定路線；若有任一不符合，則以正常費率計算
-                const matchedRegular = await matchRegularCustomerRoute({
-                  customerId,
-                  pickupAddress: pickupAddr,
-                  dropoffAddress: dropoffAddr,
+            // 需求 2: 若上車地點為大面積地標（如大安森林公園、台北車站等且未寫側門/路名），先追問細部位置；下車地點不追問
+            if (userSource.userId) {
+              const ambiguousLandmark = await detectAmbiguousPickupLandmark(pickupAddr);
+              if (ambiguousLandmark) {
+                setPendingClarification(userSource.userId, {
+                  customerId: userSource.userId,
+                  rawText: text,
+                  parsedOrder,
+                  landmarkName: ambiguousLandmark.landmarkName,
+                  options: ambiguousLandmark.options,
                 });
-
-                const hasDetailedDropoff = isDetailedDropoffAddress(dropoffAddr);
-                let fareResult: any = undefined;
-                let dropoffGeo: any = null;
-                let fixedRoute: string | null = null;
-
-                if (matchedRegular) {
-                  if (dropoffAddr) {
-                    dropoffGeo = await geocodeAddress(dropoffAddr).catch(() => null);
-                  }
-                  fixedRoute = matchedRegular.fixed_route || null;
-                  fareResult = {
-                    estimatedFare: matchedRegular.fixed_fare,
-                    distanceKm: 0,
-                    fareBreakdown: fixedRoute
-                      ? `常客固定金額｜固定路線：${fixedRoute}`
-                      : '常客固定金額',
-                  };
-                  console.log(
-                    `[Line Webhook] 🌟 命中常客固定路線 (${matchedRegular.customer_name}): 固定車資 $${matchedRegular.fixed_fare}, 固定路線: ${fixedRoute || '無'}`
-                  );
-                } else if (hasDetailedDropoff) {
-                  dropoffGeo = await geocodeAddress(dropoffAddr);
-                  fareResult = calculateFare(
-                    serviceType,
-                    pickupGeo.lat, pickupGeo.lng,
-                    dropoffGeo.lat, dropoffGeo.lng
-                  );
-                  console.log(`[Line Webhook] 預估車資(${serviceType}): $${fareResult.estimatedFare} (${fareResult.distanceKm}km, ${fareResult.fareBreakdown})`);
-                } else {
-                  console.log('[Line Webhook] 乘客未提供詳細下車地址，接單不顯示金額，待司機回報下車時必填');
-                }
-
-                // 解析乘車時間：沒填或距離現在 <= 30 分鐘一律判定為即時單；僅 > 30 分鐘才視為預約單
-                const parsedReservation = parseScheduledTimeString(scheduledTimeText);
-                const isReservation = Boolean(parsedReservation?.isReservation);
-                const scheduledDate = isReservation ? (parsedReservation?.date || null) : null;
-                const effectiveScheduledText = isReservation
-                  ? (parsedReservation?.formattedText || scheduledTimeText)
-                  : undefined;
-
-                // 組合訂單備註 (包含機場類型、航班、行李件數、乘客暱稱、預約時間、自填備註)
-                // 注意：即時單（含 30 分鐘內）絕不寫入 scheduled_time 與「預約時間:」，避免誤判為預約單
-                const noteParts: string[] = [];
-                if (serviceType === 'airport') {
-                  noteParts.push(`✈️ 機場預約${airportTransferType ? `(${airportTransferType})` : ''}`);
-                }
-                if (flightNumber) noteParts.push(`航班: ${flightNumber}`);
-                if (luggage) noteParts.push(`🧳 行李: ${luggage}`);
-                if (customerName) noteParts.push(`乘客: ${customerName}`);
-                if (isReservation && effectiveScheduledText) {
-                  noteParts.push(`預約時間: ${effectiveScheduledText}`);
-                }
-                if (customerNote) noteParts.push(`備註: ${customerNote}`);
-                const finalOrderNote = noteParts.length > 0 ? noteParts.join(' | ') : undefined;
-
-                // 建立訂單 (status: pending)
-                const newOrder = await createOrder({
-                  customer_id: customerId || 'UNKNOWN_CUSTOMER',
-                  service_type: serviceType,
-                  pickup_address: pickupAddr,
-                  pickup_lat: pickupGeo.lat,
-                  pickup_lng: pickupGeo.lng,
-                  dropoff_address: dropoffAddr || undefined,
-                  dropoff_lat: dropoffGeo ? dropoffGeo.lat : undefined,
-                  dropoff_lng: dropoffGeo ? dropoffGeo.lng : undefined,
-                  passenger_count: passengerCount || 1,
-                  scheduled_time: scheduledDate,
-                  distance_km: fareResult && fareResult.distanceKm ? fareResult.distanceKm : undefined,
-                  fare: fareResult ? fareResult.estimatedFare : undefined,
-                  fixed_route: fixedRoute || undefined,
-                  note: finalOrderNote,
+                console.log(
+                  `[Pickup Clarification] 上車點「${pickupAddr}」命中大型地標「${ambiguousLandmark.landmarkName}」(${ambiguousLandmark.source})，先發起追問`
+                );
+                await lineClient.replyMessage({
+                  replyToken,
+                  messages: [
+                    createPickupClarificationMessage(
+                      ambiguousLandmark.landmarkName,
+                      ambiguousLandmark.options
+                    ),
+                  ],
                 });
-
-                console.log(`[Line Webhook] 訂單 ${newOrder.id} 建立成功！(類型: ${serviceType}, 預約單: ${isReservation}, 行李: ${luggage || '無'})`);
-
-                // 司機接單 LIFF 網址
-                const bidUrl = env.LIFF_ID
-                  ? `https://liff.line.me/${env.LIFF_ID}/driver/bid?orderId=${newOrder.id}`
-                  : `${getAppBaseUrl()}/driver/bid?orderId=${newOrder.id}`;
-
-                // 需求 3: 回報為短距離單 LIFF 網址
-                const shortTripUrl = env.LIFF_ID
-                  ? `https://liff.line.me/${env.LIFF_ID}/driver/short-trip?orderId=${newOrder.id}`
-                  : `${getAppBaseUrl()}/driver/short-trip?orderId=${newOrder.id}`;
-
-                // 預約單出現邏輯：
-                // - 若距離上車時間 > 10 小時，暫不在聊天室跳出 Flex Message，待上車前 10 小時由排程自動跳出（並每 30 分鐘重跳一次）
-                // - 若距離上車時間 <= 10 小時（或一般即時單），立即在聊天室跳出 Flex Message 並啟動 30 秒接單視窗
-                const reservationAction = isReservation
-                  ? evaluateReservationDispatchAction(newOrder)
-                  : 'immediate';
-
-                if (isReservation && reservationAction === 'wait_for_10h') {
-                  console.log(
-                    `[Line Webhook] 📅 預約單 ${newOrder.id} 距離上車時間 (${effectiveScheduledText}) 超過 10 小時，已排入系統排程，將於上車前 10 小時自動在聊天室跳出派單 Flex Message！`
-                  );
-                } else {
-                  // 記錄首次廣播時間戳（供預約單每 30 分鐘重跳與即時單每 3 分鐘重跳計算基準）
-                  await markReservationBroadcasted(newOrder.id);
-
-                  // 1. 向司機群組廣播 Flex Message
-                  const targetGroupId = env.DRIVER_GROUP_ID || 'C5179346ac8b2f3312cabe051ca818355';
-                  if (targetGroupId) {
-                    const dispatchFlex = createGroupDispatchOrderFlexMessage({
-                      orderId: newOrder.id,
-                      pickupAddress: pickupAddr,
-                      dropoffAddress: dropoffAddr || undefined,
-                      passengerCount: passengerCount || 1,
-                      scheduledTimeText: effectiveScheduledText,
-                      isReservation: isReservation,
-                      serviceType: serviceType,
-                      luggage: luggage,
-                      flightNumber: flightNumber,
-                      airportTransferType: airportTransferType,
-                      note: customerNote,
-                      estimatedFare: fareResult ? fareResult.estimatedFare : undefined,
-                      fareBreakdown: fareResult ? fareResult.fareBreakdown : undefined,
-                      distanceKm: fareResult ? fareResult.distanceKm : undefined,
-                      fixedRoute: fixedRoute || extractFixedRoute(newOrder),
-                      bidUrl,
-                      shortTripUrl: !dropoffAddr ? shortTripUrl : undefined,
-                    });
-
-                    await lineClient.pushMessage({
-                      to: targetGroupId,
-                      messages: [dispatchFlex],
-                    });
-                    console.log(`[Line Webhook] 成功向司機群組 ${targetGroupId} 廣播派單卡片！`);
-                  }
-
-                  // 2. 啟動派單收集視窗 (30 秒)
-                  await dispatchEngine.startDispatch(newOrder.id, 30);
-                }
-              } catch (dispatchErr: any) {
-                console.error('[Line Webhook] 派單建立廣播失敗:', dispatchErr);
+                continue;
               }
-            })();
+            }
+
+            // 清除可能殘留的舊草稿，直接建單並廣播派單
+            if (userSource.userId) {
+              clearPendingClarification(userSource.userId);
+            }
+            await dispatchCustomerOrderFromParsed({
+              lineClient,
+              replyToken,
+              customerId: userSource.userId,
+              parsedOrder,
+            });
           } else if (
             text === '叫車' ||
             text === '預約叫車' ||
@@ -2802,6 +2966,151 @@ ${env.OFFICIAL_ACCOUNT_URL || 'https://line.me/R/ti/p/@688muuaw'}`;
                 },
               ],
             });
+          }
+        }
+      }
+
+      // ==========================================
+      // E. 處理 1:1 位置訊息（乘客回應大地標追問「📍 傳送目前位置」）
+      // ==========================================
+      if (event.type === 'message' && event.message.type === 'location' && event.source && event.source.type === 'user') {
+        const replyToken = 'replyToken' in event ? event.replyToken : undefined;
+        const senderUserId = event.source.userId;
+        if (!replyToken || !senderUserId) continue;
+
+        if (await isManualTakeoverActive()) {
+          console.log('🛑 [Manual Takeover] 人工接管中，略過位置訊息自動處理');
+          continue;
+        }
+
+        const draft = getPendingClarification(senderUserId);
+        if (draft) {
+          clearPendingClarification(senderUserId);
+          const rawLocAddr = (event.message.address || event.message.title || '').replace(/^\d{3,6}\s*/, '').replace(/^台灣/, '').trim();
+          const finalPickup = rawLocAddr
+            ? mergePickupWithClarification(draft.parsedOrder.pickupAddress, rawLocAddr)
+            : draft.parsedOrder.pickupAddress;
+
+          await dispatchCustomerOrderFromParsed({
+            lineClient,
+            replyToken,
+            customerId: senderUserId,
+            parsedOrder: draft.parsedOrder,
+            overridePickupAddress: finalPickup,
+            overridePickupCoords: {
+              lat: event.message.latitude,
+              lng: event.message.longitude,
+            },
+          });
+          continue;
+        }
+      }
+
+      // ==========================================
+      // F. 處理 1:1 圖片訊息（雙向現場照片：司機拍現場照傳給乘客 & 乘客拍現場照傳給司機）
+      // ==========================================
+      if (event.type === 'message' && event.message.type === 'image' && event.source && event.source.type === 'user') {
+        const replyToken = 'replyToken' in event ? event.replyToken : undefined;
+        const senderUserId = event.source.userId;
+        if (!replyToken || !senderUserId) continue;
+
+        // 1. 優先判斷是否為有進行中訂單的已登記司機
+        const driver = await getDriverById(senderUserId);
+        if (driver && driver.registered) {
+          let driverOrder: Order | undefined;
+          const lockedOrderId = getDriverChatOrderId(senderUserId);
+          if (lockedOrderId) {
+            const locked = await getOrderById(lockedOrderId);
+            if (
+              locked &&
+              locked.driver_id === senderUserId &&
+              ['accepted', 'arrived', 'picked_up'].includes(locked.status)
+            ) {
+              driverOrder = locked;
+            }
+          }
+          if (!driverOrder) {
+            driverOrder =
+              (await getActiveOrderByDriverId(senderUserId)) ||
+              (await getScheduledOrdersByDriverId(senderUserId))[0];
+          }
+
+          if (driverOrder && driverOrder.customer_id) {
+            try {
+              const { url } = await downloadAndStoreLineImage(event.message.id);
+              let autoMarkedArrived = false;
+              if (driverOrder.status === 'accepted' && !driverOrder.note?.includes('[DRIVER_ARRIVED]')) {
+                await markDriverArrived(driverOrder.id);
+                autoMarkedArrived = true;
+              }
+              const forwarded = await forwardTripPhotoToPassenger(driverOrder, senderUserId, url);
+              if (forwarded) {
+                await lineClient.replyMessage({
+                  replyToken,
+                  messages: [
+                    {
+                      type: 'text',
+                      text: autoMarkedArrived
+                        ? `✅ 已將現場照片轉傳給乘客，並自動為您標記「已抵達上車點」！（訂單 #${driverOrder.id.slice(-4)}）`
+                        : `✅ 已將現場照片轉傳給乘客！（訂單 #${driverOrder.id.slice(-4)}）`,
+                      quickReply: {
+                        items: [
+                          {
+                            type: 'action',
+                            action: { type: 'message', label: '🚕 客上', text: '客上' },
+                          },
+                          {
+                            type: 'action',
+                            action: { type: 'message', label: '🚫 客人未出現', text: '客人未出現' },
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                });
+                continue;
+              }
+            } catch (photoErr: any) {
+              console.error('[Trip Photo Driver->Passenger] 處理失敗:', photoErr.message);
+            }
+          }
+        }
+
+        // 2. 否則檢查是否為有已指派司機之進行中訂單的乘客（雙向現場照轉傳給司機）
+        if (await isManualTakeoverActive()) {
+          continue;
+        }
+        const customerOrders = await getActiveOrdersByCustomerId(senderUserId);
+        const assignedOrders = customerOrders.filter(
+          (o) => o.driver_id && ['accepted', 'in_progress', 'arrived', 'picked_up'].includes(o.status)
+        );
+        let targetPassengerOrder: Order | undefined;
+        const chatOrderId = getCustomerChatOrderId(senderUserId);
+        if (chatOrderId) {
+          targetPassengerOrder = assignedOrders.find((o) => o.id === chatOrderId);
+        }
+        if (!targetPassengerOrder && assignedOrders.length > 0) {
+          targetPassengerOrder = assignedOrders[0];
+        }
+
+        if (targetPassengerOrder && targetPassengerOrder.driver_id) {
+          try {
+            const { url } = await downloadAndStoreLineImage(event.message.id);
+            const forwarded = await forwardTripPhotoToDriver(targetPassengerOrder, url);
+            if (forwarded) {
+              await lineClient.replyMessage({
+                replyToken,
+                messages: [
+                  {
+                    type: 'text',
+                    text: `✅ 已將您的現場照片轉傳給接單司機（訂單 #${targetPassengerOrder.id.slice(-4)}），方便司機快速找到您！📸`,
+                  },
+                ],
+              });
+              continue;
+            }
+          } catch (photoErr: any) {
+            console.error('[Trip Photo Passenger->Driver] 處理失敗:', photoErr.message);
           }
         }
       }

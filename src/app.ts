@@ -56,6 +56,7 @@ import {
 } from './services/order-chat.js';
 import { getDispatchMode } from './services/admin-control.js';
 import { getObservedGroups, clearObservedGroups } from './services/observed-groups.js';
+import { getStoredTripPhoto } from './services/trip-photo.js';
 import {
   startReservationReminderWorker,
   registerReservationLifecycleHooks,
@@ -465,6 +466,18 @@ app.delete('/api/admin/observed-groups', async (_req, res) => {
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }
+});
+
+// 雙向現場照片短效存取端點（供 LINE ImageMessage 讀取，2 小時後自動過期清除）
+app.get('/api/media/trip-photo/:token', (req, res) => {
+  const token = String(req.params.token || '').trim();
+  const photo = getStoredTripPhoto(token);
+  if (!photo) {
+    return res.status(404).send('Photo expired or not found');
+  }
+  res.setHeader('Content-Type', photo.contentType);
+  res.setHeader('Cache-Control', 'private, max-age=3600');
+  res.send(photo.buffer);
 });
 
 // 司機網頁版：取得司機所在生活圈內正在派單中的訂單 (預設半徑 50 公里)
