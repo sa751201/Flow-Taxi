@@ -618,7 +618,7 @@ document.getElementById('btn-confirm-bid')?.addEventListener('click', async () =
 
   const statusBox = document.getElementById('status-box');
   statusBox.className = 'mt-4 p-3.5 rounded-xl text-xs font-bold text-center bg-amber-500/15 text-amber-300 border border-amber-400/35';
-  statusBox.textContent = useCompensationPoint ? '⚡ 正在使用補單點數立即結單指派中...' : '接單意願送出中...';
+  statusBox.textContent = useCompensationPoint ? '⚡ 正在使用補單點數媒合中（若多人同時補單將隨機指派）...' : '接單意願送出中...';
   statusBox.classList.remove('hidden');
 
   try {
@@ -685,9 +685,16 @@ document.getElementById('btn-confirm-bid')?.addEventListener('click', async () =
       }
     } catch (e) {}
 
+    const randomDrawCount = Number(result.randomDrawCount || 1);
     if (isInstantWon) {
-      document.getElementById('success-title').textContent = `🎉【${driverName}】使用補單點數立即中單！`;
-      document.getElementById('success-desc').textContent = `已免除 30 秒等待並立即完成結單指派！聊天室已直接啟動接單後流程，請至 1:1 官方帳號查看行程卡片與導航（剩餘補單點數：${result.compensationPoints ?? 0} 點）。`;
+      document.getElementById('success-title').textContent =
+        randomDrawCount > 1
+          ? `🎉【${driverName}】補單隨機抽籤中單！`
+          : `🎉【${driverName}】使用補單點數立即中單！`;
+      document.getElementById('success-desc').textContent =
+        randomDrawCount > 1
+          ? `本單共有 ${randomDrawCount} 位司機同時使用補單點數，恭喜由系統隨機指派中單！請至 1:1 官方帳號查看行程卡片與導航（剩餘補單點數：${result.compensationPoints ?? 0} 點）。`
+          : `已免除 30 秒等待並立即完成結單指派！聊天室已直接啟動接單後流程，請至 1:1 官方帳號查看行程卡片與導航（剩餘補單點數：${result.compensationPoints ?? 0} 點）。`;
     } else {
       document.getElementById('success-title').textContent = `【${driverName}】已接單！`;
       document.getElementById('success-desc').textContent = `預估約 ${totalMins} 分鐘抵達現場。系統正在進行 30 秒派單媒合中，請稍候！即將自動返回聊天室...`;

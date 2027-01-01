@@ -319,4 +319,135 @@ describe('8-Driver High-Concurrency Dispatch Tests', () => {
     await engine.close();
     vi.useRealTimers();
   });
+
+  it('情境 6A：2 位司機同時使用補單點數時，依隨機抽籤決定中單者，未中單者不扣點且收到隨機抽籤說明', async () => {
+    const orderId = 'test-2-comp-random-pick-' + Date.now();
+    createdOrderIds.push(orderId);
+    memoryOrders.set(orderId, {
+      id: orderId,
+      customer_id: 'cust-rand',
+      service_type: 'city',
+      pickup_address: '台北101',
+      pickup_lat: 25.0339,
+      pickup_lng: 121.5644,
+      passenger_count: 1,
+      status: 'dispatching',
+      created_at: new Date(),
+    });
+
+    vi.spyOn(db, 'query').mockRejectedValue(new Error('DB_OFFLINE'));
+    const consumeSpy = vi
+      .spyOn(driverQueries, 'consumeDriverCompensationPoint')
+      .mockResolvedValue({ success: true, remainingPoints: 0 });
+    const onOrderResolved = vi.fn().mockResolvedValue(undefined);
+
+    // 固定回傳 index 1（後來的 c_d2），驗證絕非單純先到先贏
+    const engine = new DispatchEngine({
+      timer,
+      windowDurationSeconds: 30,
+      compensationBatchWindowMs: 30,
+      randomIndexFn: () => 1,
+      onOrderResolved,
+    });
+
+    const p1 = engine.submitBid({
+      orderId,
+      driverId: 'c_d1',
+      lat: 25.034,
+      lng: 121.5645,
+      etaMinutes: 2,
+      useCompensationPoint: true,
+    });
+    // 模擬第 2 位司機晚 10ms 送出補單
+    await new Promise((r) => setTimeout(r, 10));
+    const p2 = engine.submitBid({
+      orderId,
+      driverId: 'c_d2',
+      lat: 25.05,
+      lng: 121.58,
+      etaMinutes: 8,
+      useCompensationPoint: true,
+    });
+
+    const [res1, res2] = await Promise.allSettled([p1, p2]);
+
+    // 雖 c_d1 先送且較近，但隨機抽中 index 1 (c_d2)
+    expect(res2.status).toBe('fulfilled');
+    if (res2.status === 'fulfilled') {
+      expect(res2.value.instantWon).toBe(true);
+      expect(res2.value.randomDrawCount).toBe(2);
+    }
+
+    expect(res1.status).toBe('rejected');
+    if (res1.status === 'rejected') {
+      expect(String(res1.reason?.message || res1.reason)).toContain('隨機指派');
+      expect(String(res1.reason?.message || res1.reason)).toContain('補單點數未扣除');
+    }
+
+    // 僅扣除中單司機 c_d2 的點數
+    expect(consumeSpy).toHaveBeenCalledTimes(1);
+    expect(consumeSpy).toHaveBeenCalledWith('c_d2');
+    expect(onOrderResolved).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderId,
+        winnerDriverId: 'c_d2',
+        usedCompensationPoint: true,
+        compensationContestantsCount: 2,
+      })
+    );
+
+    await engine.close();
+  });
+
+  it('情境 6B：2 位司機同時使用補單（使用預設真隨機），連續 40 場雙方皆有抽中機會且同司機連點不灌水', async () => {
+    vi.spyOn(db, 'query').mockRejectedValue(new Error('DB_OFFLINE'));
+    vi.spyOn(driverQueries, 'consumeDriverCompensationPoint').mockResolvedValue({
+      success: true,
+      remainingPoints: 0,
+    });
+
+    const engine = new DispatchEngine({
+      timer,
+      windowDurationSeconds: 30,
+      compensationBatchWindowMs: 5,
+    });
+
+    const winCounts: Record<string, number> = { c_d1: 0, c_d2: 0 };
+
+    for (let i = 0; i < 40; i++) {
+      const orderId = `test-rand-fair-${Date.now()}-${i}`;
+      createdOrderIds.push(orderId);
+      memoryOrders.set(orderId, {
+        id: orderId,
+        customer_id: `cust-fair-${i}`,
+        service_type: 'city',
+        pickup_address: '台北車站',
+        pickup_lat: 25.0478,
+        pickup_lng: 121.517,
+        passenger_count: 1,
+        status: 'dispatching',
+        created_at: new Date(),
+      });
+
+      // c_d1 連點兩次（應去重僅佔 1 籤）vs c_d2 點一次
+      const results = await Promise.allSettled([
+        engine.submitBid({ orderId, driverId: 'c_d1', lat: 25.048, lng: 121.517, etaMinutes: 3, useCompensationPoint: true }),
+        engine.submitBid({ orderId, driverId: 'c_d1', lat: 25.048, lng: 121.517, etaMinutes: 3, useCompensationPoint: true }),
+        engine.submitBid({ orderId, driverId: 'c_d2', lat: 25.049, lng: 121.518, etaMinutes: 4, useCompensationPoint: true }),
+      ]);
+
+      const d1Won = results[0].status === 'fulfilled';
+      const d2Won = results[2].status === 'fulfilled';
+      expect(d1Won !== d2Won).toBe(true); // 嚴格互斥，只會有 1 人中單
+      if (d1Won) winCounts.c_d1++;
+      if (d2Won) winCounts.c_d2++;
+    }
+
+    // 40 場內兩位司機都必須至少抽中過多次（不可能是先到必贏）
+    expect(winCounts.c_d1).toBeGreaterThan(5);
+    expect(winCounts.c_d2).toBeGreaterThan(5);
+    expect(winCounts.c_d1 + winCounts.c_d2).toBe(40);
+
+    await engine.close();
+  });
 });

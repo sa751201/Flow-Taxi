@@ -54,6 +54,7 @@ export interface DispatchBid {
   used_compensation_point?: boolean;
   instantWon?: boolean;
   isFirstBidder?: boolean;
+  randomDrawCount?: number;
   bid_at: Date;
 }
 
@@ -70,5 +71,6 @@ export interface DispatchWinnerResult {
   distanceMeters?: number;
   hasPriority?: boolean;
   usedCompensationPoint?: boolean;
+  compensationContestantsCount?: number;
   totalBidsCount: number;
 }

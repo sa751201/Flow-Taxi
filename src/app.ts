@@ -1670,6 +1670,7 @@ app.post('/api/dispatch/bid', async (req, res) => {
       driverName,
       instantWon: isInstantWon,
       usedCompensationPoint: isInstantWon,
+      randomDrawCount: bid.randomDrawCount || 1,
       compensationPoints: Number(updatedDriver?.compensation_points || 0),
     });
   } catch (err: any) {
