@@ -1,3 +1,4 @@
+import IORedis from 'ioredis';
 import { messagingApi } from '@line/bot-sdk';
 import { env } from '../config/env.js';
 import type { ParsedCustomerOrder } from './order-parser.js';
@@ -5,7 +6,16 @@ import type { ParsedCustomerOrder } from './order-parser.js';
 export interface AmbiguousLandmarkMatch {
   landmarkName: string;
   options: string[];
-  source: 'curated' | 'ai' | 'generic';
+  source: 'curated' | 'redis_cached' | 'custom' | 'ai' | 'generic';
+}
+
+export interface PermanentLandmarkEntry {
+  landmarkName: string;
+  options: string[];
+  source: 'curated' | 'ai' | 'custom';
+  hitCount: number;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface PendingPickupClarification {
@@ -18,7 +28,79 @@ export interface PendingPickupClarification {
 }
 
 const CLARIFICATION_TTL_MS = 5 * 60 * 1000; // 草稿保留 5 分鐘
+const REDIS_PERMANENT_LANDMARKS_KEY = 'pickup:landmarks:v1'; // 永久保存（無 TTL），全體客人共用
 const pendingClarifications = new Map<string, PendingPickupClarification>();
+const permanentLandmarkCache = new Map<string, PermanentLandmarkEntry>();
+
+let landmarkRedisClient: any = null;
+let landmarkRedisHydrated = false;
+
+function getLandmarkRedisClient() {
+  if (env.NODE_ENV === 'test' || !env.REDIS_URL || env.REDIS_URL.includes('localhost')) {
+    return null;
+  }
+  if (!landmarkRedisClient) {
+    const Redis = (IORedis as any).default || IORedis;
+    landmarkRedisClient = new Redis(env.REDIS_URL, {
+      maxRetriesPerRequest: 1,
+      commandTimeout: 600,
+      connectTimeout: 800,
+      lazyConnect: false,
+    });
+    landmarkRedisClient.on('error', (err: any) => {
+      console.warn('[Landmarks Redis] Redis 連線異常:', err.message);
+    });
+  }
+  return landmarkRedisClient;
+}
+
+function normalizeLandmarkKey(raw: string): string {
+  return (
+    raw
+      .trim()
+      .replace(/^(?:台灣|臺灣)?(?:台北市|臺北市|新北市|基隆市|桃園市|新竹市|新竹縣)?(?:[一-龥]{1,3}區)?/, '')
+      .trim() || raw.trim()
+  );
+}
+
+async function hydratePermanentLandmarksIfNeeded(): Promise<void> {
+  if (landmarkRedisHydrated) return;
+  landmarkRedisHydrated = true;
+
+  const client = getLandmarkRedisClient();
+  if (!client) return;
+
+  try {
+    const all = await client.hgetall(REDIS_PERMANENT_LANDMARKS_KEY);
+    if (all && typeof all === 'object') {
+      for (const [key, raw] of Object.entries(all)) {
+        try {
+          const parsed = JSON.parse(String(raw)) as PermanentLandmarkEntry;
+          if (parsed?.landmarkName && Array.isArray(parsed.options) && parsed.options.length > 0) {
+            permanentLandmarkCache.set(key, parsed);
+          }
+        } catch {
+          // ignore malformed entry
+        }
+      }
+      console.log(`[Pickup Clarification] ✅ 已自 Redis 載入 ${permanentLandmarkCache.size} 筆永久大地標快取`);
+    }
+  } catch (err: any) {
+    console.warn('[Landmarks Redis] 讀取永久地標庫失敗:', err.message);
+  }
+}
+
+async function persistPermanentLandmark(key: string, entry: PermanentLandmarkEntry): Promise<void> {
+  permanentLandmarkCache.set(key, entry);
+  const client = getLandmarkRedisClient();
+  if (!client) return;
+  try {
+    // 永久寫入（不設定 EXPIRE），跨部署保留給全體客人共用
+    await client.hset(REDIS_PERMANENT_LANDMARKS_KEY, key, JSON.stringify(entry));
+  } catch (err: any) {
+    console.warn('[Landmarks Redis] 寫入永久地標失敗:', err.message);
+  }
+}
 
 // 北北基桃竹高頻大型地標：提供司機實戰最常用的具體出入口與周圍路名
 const LARGE_LANDMARK_GUIDES: Array<{
@@ -288,11 +370,33 @@ export async function detectAmbiguousPickupLandmark(
     return null;
   }
 
-  // 1. 先比對高頻大地標快查表（先以最長關鍵字優先避免誤命中）
-  const normalized = trimmed
-    .replace(/^(?:台灣|臺灣)?(?:台北市|臺北市|新北市|基隆市|桃園市|新竹市|新竹縣)?(?:[一-龥]{1,3}區)?/, '')
-    .trim() || trimmed;
+  await hydratePermanentLandmarksIfNeeded();
+  const normalized = normalizeLandmarkKey(trimmed);
 
+  // 1. 優先比對 Redis 永久學習／管理員自訂地標庫（0 延遲、0 API 費，且可覆寫內建選項）
+  const cachedDirect =
+    permanentLandmarkCache.get(normalized) ||
+    permanentLandmarkCache.get(trimmed) ||
+    Array.from(permanentLandmarkCache.values()).find(
+      (entry) =>
+        normalized === entry.landmarkName ||
+        (normalized.includes(entry.landmarkName) && normalized.length <= entry.landmarkName.length + 3)
+    );
+  if (cachedDirect) {
+    const updated: PermanentLandmarkEntry = {
+      ...cachedDirect,
+      hitCount: (cachedDirect.hitCount || 0) + 1,
+      updatedAt: new Date().toISOString(),
+    };
+    persistPermanentLandmark(normalizeLandmarkKey(cachedDirect.landmarkName), updated).catch(() => {});
+    return {
+      landmarkName: cachedDirect.landmarkName,
+      options: cachedDirect.options,
+      source: cachedDirect.source === 'custom' ? 'custom' : 'redis_cached',
+    };
+  }
+
+  // 2. 比對內建 35 個北北基桃竹高頻大地標快查表
   for (const guide of LARGE_LANDMARK_GUIDES) {
     const matched = guide.keywords.some(
       (kw) => normalized === kw || trimmed === kw || (normalized.includes(kw) && normalized.length <= kw.length + 3)
@@ -306,10 +410,20 @@ export async function detectAmbiguousPickupLandmark(
     }
   }
 
-  // 2. 通用大型場域（例如「青年公園」「新光三越百貨」「陽明交通大學」等）
+  // 3. 通用大型場域（例如「青年公園」「新光三越百貨」「陽明交通大學」等）
   if (GENERIC_LARGE_VENUE_REGEX.test(normalized) && normalized.length >= 3) {
     const aiOptions = await suggestSurroundingRoadsWithClaude(trimmed);
     if (aiOptions && aiOptions.length >= 2) {
+      const nowIso = new Date().toISOString();
+      // 永久保存進 Redis，讓之後所有客人重複使用、不再重複呼叫 AI
+      await persistPermanentLandmark(normalized, {
+        landmarkName: normalized,
+        options: aiOptions,
+        source: 'ai',
+        hitCount: 1,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
       return {
         landmarkName: trimmed,
         options: aiOptions,
@@ -324,6 +438,96 @@ export async function detectAmbiguousPickupLandmark(
   }
 
   return null;
+}
+
+/**
+ * 列出所有大地標知識庫（合併 Redis 永久自訂／AI 學習地標 + 內建 35 筆高頻地標）
+ */
+export async function listAllLandmarks(): Promise<PermanentLandmarkEntry[]> {
+  await hydratePermanentLandmarksIfNeeded();
+  const merged = new Map<string, PermanentLandmarkEntry>();
+
+  for (const g of LARGE_LANDMARK_GUIDES) {
+    const key = normalizeLandmarkKey(g.name);
+    merged.set(key, {
+      landmarkName: g.name,
+      options: [...g.options],
+      source: 'curated',
+      hitCount: 0,
+    });
+  }
+
+  for (const [key, entry] of permanentLandmarkCache.entries()) {
+    merged.set(key, entry);
+  }
+
+  return Array.from(merged.values()).sort((a, b) => {
+    // 優先排序：管理員自訂 > AI 永久學習 > 內建預設
+    const rank = (s: string) => (s === 'custom' ? 0 : s === 'ai' ? 1 : 2);
+    const diff = rank(a.source) - rank(b.source);
+    if (diff !== 0) return diff;
+    return (b.hitCount || 0) - (a.hitCount || 0);
+  });
+}
+
+/**
+ * 管理員新增或更新永久大地標與周圍路名選項（寫入 Redis 永久保存）
+ */
+export async function upsertPermanentLandmark(
+  landmarkName: string,
+  options: string[],
+  source: 'custom' | 'ai' = 'custom'
+): Promise<PermanentLandmarkEntry> {
+  await hydratePermanentLandmarksIfNeeded();
+  const cleanName = landmarkName.trim();
+  const cleanOptions = options
+    .map((s) => String(s || '').trim())
+    .filter((s) => s.length > 0)
+    .slice(0, 6);
+
+  if (!cleanName || cleanOptions.length === 0) {
+    throw new Error('請提供地標名稱與至少一個周圍路名或出入口選項');
+  }
+
+  const key = normalizeLandmarkKey(cleanName);
+  const existing = permanentLandmarkCache.get(key);
+  const nowIso = new Date().toISOString();
+
+  const entry: PermanentLandmarkEntry = {
+    landmarkName: cleanName,
+    options: cleanOptions,
+    source,
+    hitCount: existing?.hitCount || 0,
+    createdAt: existing?.createdAt || nowIso,
+    updatedAt: nowIso,
+  };
+
+  await persistPermanentLandmark(key, entry);
+  return entry;
+}
+
+/**
+ * 管理員刪除 Redis 中自訂或 AI 學習之永久地標（若屬內建 35 筆則還原為內建預設）
+ */
+export async function deletePermanentLandmark(landmarkName: string): Promise<boolean> {
+  await hydratePermanentLandmarksIfNeeded();
+  const key = normalizeLandmarkKey(landmarkName);
+  const existed = permanentLandmarkCache.delete(key) || permanentLandmarkCache.delete(landmarkName.trim());
+
+  const client = getLandmarkRedisClient();
+  if (client) {
+    try {
+      await client.hdel(REDIS_PERMANENT_LANDMARKS_KEY, key, landmarkName.trim());
+    } catch (err: any) {
+      console.warn('[Landmarks Redis] 刪除永久地標失敗:', err.message);
+    }
+  }
+  return existed;
+}
+
+export function clearPermanentLandmarkMemoryCache(): void {
+  permanentLandmarkCache.clear();
+  landmarkRedisHydrated = false;
 }
 
 /**

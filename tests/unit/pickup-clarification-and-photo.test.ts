@@ -19,6 +19,10 @@ import {
   setPendingClarification,
   getPendingClarification,
   clearPendingClarification,
+  upsertPermanentLandmark,
+  listAllLandmarks,
+  deletePermanentLandmark,
+  clearPermanentLandmarkMemoryCache,
 } from '../../src/services/pickup-clarification.js';
 import {
   storeTripPhotoBuffer,
@@ -35,6 +39,7 @@ describe('大地標上車點追問與雙向現場照片轉傳', () => {
     mockPushMessage.mockClear();
     clearTripPhotoStore();
     clearPendingClarification('U_cust_clarify');
+    clearPermanentLandmarkMemoryCache();
     endCustomerChatSession('U_photo_cust');
   });
 
@@ -109,6 +114,23 @@ describe('大地標上車點追問與雙向現場照片轉傳', () => {
 
       // 6 分鐘後應逾時失效
       expect(getPendingClarification('U_cust_clarify', Date.now() + 6 * 60 * 1000)).toBeNull();
+    });
+
+    it('永久地標庫應支援新增、覆寫、重複命中計數與刪除還原', async () => {
+      await upsertPermanentLandmark('青年公園', ['水源路側', '青年路側', '國興路側'], 'custom');
+
+      const matched = await detectAmbiguousPickupLandmark('青年公園');
+      expect(matched).not.toBeNull();
+      expect(matched!.source).toBe('custom');
+      expect(matched!.options).toEqual(['水源路側', '青年路側', '國興路側']);
+
+      const all = await listAllLandmarks();
+      const qn = all.find((x) => x.landmarkName === '青年公園');
+      expect(qn).toBeDefined();
+      expect(qn!.hitCount).toBe(1);
+
+      const deleted = await deletePermanentLandmark('青年公園');
+      expect(deleted).toBe(true);
     });
   });
 

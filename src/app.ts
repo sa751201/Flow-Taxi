@@ -16,6 +16,7 @@ import {
   getOrderDefaultFare,
   completeOrderWithFare,
   extractFixedRoute,
+  getTodayOrders,
 } from './db/queries/orders.js';
 import {
   listRegularCustomers,
@@ -57,6 +58,11 @@ import {
 import { getDispatchMode } from './services/admin-control.js';
 import { getObservedGroups, clearObservedGroups } from './services/observed-groups.js';
 import { getStoredTripPhoto } from './services/trip-photo.js';
+import {
+  listAllLandmarks,
+  upsertPermanentLandmark,
+  deletePermanentLandmark,
+} from './services/pickup-clarification.js';
 import {
   startReservationReminderWorker,
   registerReservationLifecycleHooks,
@@ -478,6 +484,67 @@ app.get('/api/media/trip-photo/:token', (req, res) => {
   res.setHeader('Content-Type', photo.contentType);
   res.setHeader('Cache-Control', 'private, max-age=3600');
   res.send(photo.buffer);
+});
+
+// 管理後台 API：查詢今日訂單狀況（台北時區，含統計指標與明細）
+app.get('/api/admin/today-orders', async (_req, res) => {
+  try {
+    const orders = await getTodayOrders();
+    const summary = {
+      total: orders.length,
+      waiting: orders.filter((o) => ['pending', 'dispatching'].includes(o.status)).length,
+      active: orders.filter((o) => ['accepted', 'arrived', 'picked_up'].includes(o.status)).length,
+      done: orders.filter((o) => o.status === 'done').length,
+      cancelled: orders.filter((o) => ['cancelled', 'no_driver'].includes(o.status)).length,
+      revenue: orders
+        .filter((o) => ['accepted', 'arrived', 'picked_up', 'done'].includes(o.status))
+        .reduce((sum, o) => sum + (Number(o.fare) || 0), 0),
+    };
+    const enriched = orders.map((o) => ({
+      ...o,
+      is_reservation: isReservationOrder(o),
+      scheduled_time_text: extractScheduledTimeText(o) || null,
+    }));
+    res.json({ success: true, summary, orders: enriched });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message, orders: [] });
+  }
+});
+
+// 管理後台 API：永久大地標上車點知識庫（查詢 / 新增編輯 / 刪除）
+app.get('/api/admin/landmarks', async (_req, res) => {
+  try {
+    const landmarks = await listAllLandmarks();
+    res.json({ success: true, count: landmarks.length, landmarks });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message, landmarks: [] });
+  }
+});
+
+app.post('/api/admin/landmarks', async (req, res) => {
+  try {
+    const { landmarkName, options } = req.body || {};
+    const parsedOptions = Array.isArray(options)
+      ? options
+      : String(options || '')
+          .split(/[,，、\n]/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+    const saved = await upsertPermanentLandmark(String(landmarkName || ''), parsedOptions, 'custom');
+    res.json({ success: true, landmark: saved });
+  } catch (err: any) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.delete('/api/admin/landmarks/:name', async (req, res) => {
+  try {
+    const name = decodeURIComponent(req.params.name || '');
+    const deleted = await deletePermanentLandmark(name);
+    res.json({ success: true, deleted });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
 });
 
 // 司機網頁版：取得司機所在生活圈內正在派單中的訂單 (預設半徑 50 公里)
