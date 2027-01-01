@@ -61,6 +61,13 @@ import {
   clearDriverChatSession,
 } from './services/order-chat.js';
 import { getDispatchMode } from './services/admin-control.js';
+import {
+  getSystemSettings,
+  updateSystemSettings,
+  formatDriverCancelModalMessage,
+  getExcelParameterSheets,
+  hydrateSystemSettingsIfNeeded,
+} from './services/system-settings.js';
 import { getObservedGroups, clearObservedGroups } from './services/observed-groups.js';
 import { getStoredTripPhoto } from './services/trip-photo.js';
 import {
@@ -446,7 +453,10 @@ app.get([
 
 // 提供前端 LIFF 設定與環境診斷
 app.get('/api/config', async (req, res) => {
-  const dispatchMode = await getDispatchMode();
+  const [dispatchMode, sysSettings] = await Promise.all([
+    getDispatchMode(),
+    getSystemSettings(),
+  ]);
   res.json({
     liffId: env.LIFF_ID || '',
     driverGroupId: env.DRIVER_GROUP_ID || '',
@@ -457,7 +467,44 @@ app.get('/api/config', async (req, res) => {
     windowSeconds: (dispatchEngine as any).windowDurationSeconds,
     timerType: ((dispatchEngine as any).timer?.constructor?.name) || 'Unknown',
     dispatchMode,
+    driverCancelPenaltyAmount: sysSettings.driverCancelPenaltyAmount,
+    driverCancelPenaltyPoints: sysSettings.driverCancelPenaltyPoints,
+    driverCancelModalTitle: sysSettings.driverCancelModalTitle,
+    driverCancelModalMessage: formatDriverCancelModalMessage(sysSettings),
   });
+});
+
+// 管理後台 API：讀取系統參數與 Excel 定義規則表
+app.get('/api/admin/system-settings', async (req, res) => {
+  try {
+    const reloadExcel = req.query.reloadExcel === 'true';
+    const settings = await getSystemSettings();
+    const excel = getExcelParameterSheets(reloadExcel);
+    res.json({
+      success: true,
+      settings,
+      driverCancelModalPreview: formatDriverCancelModalMessage(settings),
+      excel,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 管理後台 API：更新即時生效之系統參數（寫入 Redis 永久保存）
+app.put('/api/admin/system-settings', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const updatedBy = typeof body.updatedBy === 'string' && body.updatedBy.trim() ? body.updatedBy.trim() : 'admin';
+    const settings = await updateSystemSettings(body, updatedBy);
+    res.json({
+      success: true,
+      settings,
+      driverCancelModalPreview: formatDriverCancelModalMessage(settings),
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 // 後台靜默查詢已加入的群組 ID 清單（供管理員在未於群組發言的情況下取得 Group ID）
@@ -952,9 +999,13 @@ app.post('/api/driver/trip-action', async (req, res) => {
         message: `已回報「客人未出現」並取消訂單！系統已自動為您補償 +1 點【補單點數】（目前可用：${newPoints} 點）！`,
       });
     } else if (action === 'driver_cancel') {
-      // 司機媒合成功後主動取消訂單：標記取消、紀錄違約取消罰款 $100、通知乘客與幹部群組
+      // 司機媒合成功後主動取消訂單：依後台動態系統參數記錄違規計點與取消違約金、通知司機／乘客與幹部群組
+      const sysSettings = await getSystemSettings();
+      const penaltyAmount = sysSettings.driverCancelPenaltyAmount;
+      const penaltyPoints = sysSettings.driverCancelPenaltyPoints;
+
       await updateOrderStatus(orderId, 'cancelled');
-      const penaltyTag = '[司機取消罰款: $100]';
+      const penaltyTag = `[司機取消罰款: $${penaltyAmount}]`;
       const nextNote = order.note
         ? (order.note.includes(penaltyTag) ? order.note : `${order.note} ${penaltyTag}`)
         : penaltyTag;
@@ -968,10 +1019,10 @@ app.post('/api/driver/trip-action', async (req, res) => {
       const driverProfile = targetDriverId ? await getDriverProfile(targetDriverId) : undefined;
       const driverName = driverProfile?.display_name || '接單司機';
 
-      // 後台自動記點：媒合成功後司機主動取消 +1 違規點、罰款 $100（持久化寫入司機紀錄）
+      // 後台自動記點：媒合成功後司機主動取消依後台設定記點與罰款（持久化寫入司機紀錄）
       let penaltySummary: { cancelPenaltyPoints: number; cancelPenaltyAmount: number } = {
-        cancelPenaltyPoints: 1,
-        cancelPenaltyAmount: 100,
+        cancelPenaltyPoints: penaltyPoints,
+        cancelPenaltyAmount: penaltyAmount,
       };
       if (targetDriverId) {
         try {
@@ -979,8 +1030,8 @@ app.post('/api/driver/trip-action', async (req, res) => {
             driverId: targetDriverId,
             orderId: order.id,
             pickupAddress: order.pickup_address,
-            pointsDelta: 1,
-            penaltyAmount: 100,
+            pointsDelta: penaltyPoints,
+            penaltyAmount,
             reason: '媒合成功後司機主動取消訂單',
           });
           penaltySummary = {
@@ -1012,7 +1063,7 @@ app.post('/api/driver/trip-action', async (req, res) => {
             messages: [
               {
                 type: 'text',
-                text: `⚠️【媒合後取消訂單通知】\n訂單：#${order.id.slice(-4)}\n上車：${order.pickup_address}\n\n已取消本筆訂單，並依規範計違規 1 點、罰款 $100（目前累計違規：${penaltySummary.cancelPenaltyPoints} 點 / $${penaltySummary.cancelPenaltyAmount}）。如有特殊狀況請聯繫車隊幹部。`,
+                text: `⚠️【媒合後取消訂單通知】\n訂單：#${order.id.slice(-4)}\n上車：${order.pickup_address}\n\n已取消本筆訂單，並依規範計違規 ${penaltyPoints} 點、違約金 NT$ ${penaltyAmount}（目前累計違規：${penaltySummary.cancelPenaltyPoints} 點 / NT$ ${penaltySummary.cancelPenaltyAmount}）。如有特殊狀況請聯繫車隊幹部。`,
               },
             ],
           });
@@ -1047,7 +1098,7 @@ app.post('/api/driver/trip-action', async (req, res) => {
             messages: [
               {
                 type: 'text',
-                text: `⚠️【司機媒合後取消通知】\n司機：${driverName}${driverProfile?.plate_number ? ` (${driverProfile.plate_number})` : ''}\n訂單：#${order.id.slice(-4)}\n上車：${order.pickup_address}\n處置：已取消訂單並自動計違規 1 點 / 罰款 $100（累計：${penaltySummary.cancelPenaltyPoints} 點 / $${penaltySummary.cancelPenaltyAmount}）`,
+                text: `⚠️【司機媒合後取消通知】\n司機：${driverName}${driverProfile?.plate_number ? ` (${driverProfile.plate_number})` : ''}\n訂單：#${order.id.slice(-4)}\n上車：${order.pickup_address}\n處置：已取消訂單並自動計違規 ${penaltyPoints} 點 / 違約金 NT$ ${penaltyAmount}（累計：${penaltySummary.cancelPenaltyPoints} 點 / NT$ ${penaltySummary.cancelPenaltyAmount}）`,
               },
             ],
           });
@@ -1058,10 +1109,11 @@ app.post('/api/driver/trip-action', async (req, res) => {
 
       return res.json({
         success: true,
-        penaltyAmount: 100,
+        penaltyAmount,
+        penaltyPoints,
         cancelPenaltyPoints: penaltySummary.cancelPenaltyPoints,
         cancelPenaltyAmount: penaltySummary.cancelPenaltyAmount,
-        message: `已取消本筆訂單，並計違規 1 點 / 罰款 $100（累計 ${penaltySummary.cancelPenaltyPoints} 點 / $${penaltySummary.cancelPenaltyAmount}）。`,
+        message: `已取消本筆訂單，並計違規 ${penaltyPoints} 點 / 違約金 NT$ ${penaltyAmount}（累計 ${penaltySummary.cancelPenaltyPoints} 點 / NT$ ${penaltySummary.cancelPenaltyAmount}）。`,
       });
     } else if (action === 'completed') {
       // 司機回報乘客下車 (結單)
@@ -1784,8 +1836,10 @@ app.post('/api/admin/drivers/:driverId/points', async (req, res) => {
     }
 
     if (typeof penaltyDelta === 'number' && penaltyDelta !== 0) {
+      const sysSettings = await getSystemSettings();
+      const unitAmt = sysSettings.driverCancelPenaltyAmount;
       updatedDriver =
-        (await adjustDriverCancelPenalty(driverId, penaltyDelta, penaltyDelta * 100, reason)) ||
+        (await adjustDriverCancelPenalty(driverId, penaltyDelta, penaltyDelta * unitAmt, reason)) ||
         updatedDriver;
     }
 
@@ -1935,8 +1989,9 @@ app.post(['/api/mock-orders/cleanup', '/api/admin/mock-orders/cleanup'], async (
 });
 
 if (process.env.NODE_ENV !== 'test') {
-  // 預先從 Redis 還原持久化訂單，確保已完成／進行中紀錄跨重啟不遺失
+  // 預先從 Redis 還原持久化訂單與系統參數，確保跨重啟一致
   hydrateOrdersFromRedisIfNeeded().catch(() => {});
+  hydrateSystemSettingsIfNeeded().catch(() => {});
   // 載入自訂靜默問題清單與啟動定時日報排程器
   loadSilentRulesFromExcel();
   initDailyReportScheduler();

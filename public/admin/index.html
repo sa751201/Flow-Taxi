@@ -43,6 +43,10 @@
         <span>⭐</span>
         <span>常客與費率</span>
       </button>
+      <button id="admin-tab-settings" type="button" class="admin-nav-tab py-3 px-2 border-b-2 border-transparent text-neutral-400 hover:text-white flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
+        <span>⚙️</span>
+        <span>系統參數與規則</span>
+      </button>
       <button id="admin-tab-modules" type="button" class="admin-nav-tab py-3 px-2 border-b-2 border-transparent text-neutral-400 hover:text-white flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
         <span>🧩</span>
         <span>管理擴充預留區</span>
@@ -176,7 +180,7 @@
         <div class="flex items-center justify-between">
           <div>
             <h3 class="text-base font-black text-white">⚖️ 司機媒合後取消計點明細表</h3>
-            <p class="text-xs text-neutral-400">司機媒合成功後每主動取消一次自動 +1 點 / 罰款 $100，幹部審核加減紀錄亦同步保留</p>
+            <p id="admin-penalty-rule-subtitle" class="text-xs text-neutral-400">司機媒合成功後每主動取消一次自動記違規點數與違約金（可於「⚙️ 系統參數與規則」調整金額），幹部審核加減紀錄亦同步保留</p>
           </div>
           <span id="admin-penalty-logs-count" class="px-3 py-1 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/35 text-xs font-black">0 筆</span>
         </div>
@@ -347,6 +351,145 @@
           </button>
         </div>
         <div id="test-match-result" class="hidden p-4 rounded-2xl text-xs font-bold"></div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         頁籤 3.5：系統參數設定（即時生效）＋ Excel 定義參數表預覽
+         ================================================================ -->
+    <section id="admin-panel-settings" class="hidden space-y-6">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-xl font-black text-white">⚙️ 系統參數與 Excel 規則中心</h2>
+          <p class="text-xs text-neutral-400 mt-0.5">調整取消違約金、計點規則與營運參數（存檔即寫入 Redis 立即生效），並可即時檢視 Excel 參數表定義</p>
+        </div>
+        <span id="settings-last-updated" class="text-xs font-mono text-neutral-400"></span>
+      </div>
+
+      <!-- 區塊 A：即時可調系統參數表單 -->
+      <form id="admin-system-settings-form" class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- 左側：司機媒合後取消罰則 & Pop-up 文案即時預覽 -->
+        <div class="lg:col-span-6 rounded-3xl bg-[#16161B] border border-rose-500/35 p-5 space-y-4">
+          <div class="border-b border-[#24242E] pb-3">
+            <h3 class="text-base font-black text-white">⚠️ 司機媒合後取消罰則與確認視窗</h3>
+            <p class="text-xs text-neutral-400 mt-1">修改後將即時套用至司機端取消 Pop-up、後台自動記點金額、司機與幹部群組通知</p>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3 text-sm">
+            <div>
+              <label class="block text-xs font-bold text-neutral-300 mb-1" for="set-cancel-amount">取消違約金 (NT$) *</label>
+              <input id="set-cancel-amount" type="number" min="0" max="50000" required class="driver-input w-full px-3.5 py-2.5 rounded-xl font-black text-base text-[#C7FF2E]">
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-neutral-300 mb-1" for="set-cancel-points">每次違規計點 (點) *</label>
+              <input id="set-cancel-points" type="number" min="0" max="100" required class="driver-input w-full px-3.5 py-2.5 rounded-xl font-black text-base text-rose-300">
+            </div>
+          </div>
+
+          <div class="text-sm">
+            <label class="block text-xs font-bold text-neutral-300 mb-1" for="set-cancel-title">Pop-up 確認視窗標題 *</label>
+            <input id="set-cancel-title" type="text" maxlength="80" required class="driver-input w-full px-3.5 py-2.5 rounded-xl text-sm">
+          </div>
+
+          <div class="text-sm">
+            <div class="flex items-center justify-between mb-1">
+              <label class="block text-xs font-bold text-neutral-300" for="set-cancel-template">Pop-up 說明文案範本 *</label>
+              <span class="text-[11px] font-mono text-neutral-400">可用變數：{points}、{amount}</span>
+            </div>
+            <textarea id="set-cancel-template" rows="3" maxlength="300" required class="driver-input w-full px-3.5 py-2.5 rounded-xl text-sm leading-relaxed"></textarea>
+          </div>
+
+          <!-- 即時預覽司機看到的 Pop-up 內容 -->
+          <div class="rounded-2xl bg-[#101014] border border-rose-500/35 p-4 space-y-2 text-center">
+            <p class="text-[11px] font-bold text-neutral-400 uppercase tracking-wider">司機端 Pop-up 即時預覽</p>
+            <p id="preview-cancel-modal-title" class="text-base font-black text-white">確定要取消這筆訂單嗎？</p>
+            <p id="preview-cancel-modal-msg" class="text-xs font-semibold text-neutral-300 leading-relaxed">此訂單已媒合成功，主動取消將記違規 1 點，並酌收取消違約金 NT$ 100。</p>
+          </div>
+        </div>
+
+        <!-- 右側：計費、獎勵與派單常用參數 -->
+        <div class="lg:col-span-6 rounded-3xl bg-[#16161B] border border-[#262630] p-5 space-y-4 flex flex-col justify-between">
+          <div class="space-y-4">
+            <div class="border-b border-[#24242E] pb-3">
+              <h3 class="text-base font-black text-white">🎛️ 計費、獎勵與派單參數</h3>
+              <p class="text-xs text-neutral-400 mt-1">對應《派單系統參數表.xlsx》核心營運數值，可在此集中維護與查核</p>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+              <div>
+                <label class="block font-bold text-neutral-300 mb-1" for="set-city-base">市區基本費 ($)</label>
+                <input id="set-city-base" type="number" min="0" class="driver-input w-full px-3 py-2 rounded-xl font-bold text-sm">
+              </div>
+              <div>
+                <label class="block font-bold text-neutral-300 mb-1" for="set-city-per-km">每公里加價 ($)</label>
+                <input id="set-city-per-km" type="number" min="0" class="driver-input w-full px-3 py-2 rounded-xl font-bold text-sm">
+              </div>
+              <div>
+                <label class="block font-bold text-neutral-300 mb-1" for="set-city-min">3km 內最低車資 ($)</label>
+                <input id="set-city-min" type="number" min="0" class="driver-input w-full px-3 py-2 rounded-xl font-bold text-sm">
+              </div>
+              <div>
+                <label class="block font-bold text-neutral-300 mb-1" for="set-city-mountain">上山加價 ($)</label>
+                <input id="set-city-mountain" type="number" min="0" class="driver-input w-full px-3 py-2 rounded-xl font-bold text-sm">
+              </div>
+              <div>
+                <label class="block font-bold text-neutral-300 mb-1" for="set-short-km">短程門檻 (km)</label>
+                <input id="set-short-km" type="number" min="1" class="driver-input w-full px-3 py-2 rounded-xl font-bold text-sm">
+              </div>
+              <div>
+                <label class="block font-bold text-neutral-300 mb-1" for="set-short-count">短程獎勵單數</label>
+                <input id="set-short-count" type="number" min="1" class="driver-input w-full px-3 py-2 rounded-xl font-bold text-sm">
+              </div>
+              <div>
+                <label class="block font-bold text-neutral-300 mb-1" for="set-short-discount">短程獎勵減費 ($)</label>
+                <input id="set-short-discount" type="number" min="0" class="driver-input w-full px-3 py-2 rounded-xl font-bold text-sm">
+              </div>
+              <div>
+                <label class="block font-bold text-neutral-300 mb-1" for="set-dispatch-win">搶單視窗 (秒)</label>
+                <input id="set-dispatch-win" type="number" min="5" class="driver-input w-full px-3 py-2 rounded-xl font-bold text-sm">
+              </div>
+              <div>
+                <label class="block font-bold text-neutral-300 mb-1" for="set-res-lead">即時／預約界線 (分)</label>
+                <input id="set-res-lead" type="number" min="5" class="driver-input w-full px-3 py-2 rounded-xl font-bold text-sm">
+              </div>
+            </div>
+          </div>
+
+          <div class="pt-3 border-t border-[#24242E] space-y-2">
+            <button type="submit" id="btn-save-system-settings" class="w-full py-3 px-4 rounded-2xl bg-[#C7FF2E] hover:bg-[#B8F020] active:scale-95 text-[#0F0F0F] text-sm font-black shadow-lg transition cursor-pointer">
+              💾 儲存系統參數並立即生效
+            </button>
+            <p id="admin-settings-status" class="hidden text-center text-xs font-bold text-[#C7FF2E]"></p>
+          </div>
+        </div>
+      </form>
+
+      <!-- 區塊 B：Excel 定義參數表預覽 (config/派單系統參數表.xlsx) -->
+      <div class="rounded-3xl bg-[#141418] border border-[#262630] p-4 sm:p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#24242E] pb-3">
+          <div>
+            <h3 class="text-base font-black text-white">📊 Excel 定義參數表檢視</h3>
+            <p id="excel-source-meta" class="text-xs text-neutral-400 mt-0.5">直接讀取專案設定檔 config/派單系統參數表.xlsx 與靜默規則清單</p>
+          </div>
+          <button id="btn-reload-excel-sheets" type="button" class="px-3.5 py-2 rounded-xl bg-[#24242E] hover:bg-[#30303C] border border-[#383846] text-[#C7FF2E] text-xs font-black transition cursor-pointer">
+            🔄 重新讀取 Excel
+          </button>
+        </div>
+
+        <!-- Excel 頁籤切換列 -->
+        <div id="excel-sheets-tabs" class="flex flex-wrap gap-2"></div>
+
+        <!-- 選中頁籤說明與表格內容 -->
+        <p id="excel-sheet-desc" class="hidden text-xs text-amber-300/90 bg-amber-500/10 border border-amber-400/25 rounded-xl px-3.5 py-2 font-semibold"></p>
+
+        <div class="overflow-x-auto rounded-2xl border border-[#262630]">
+          <table class="w-full text-left border-collapse text-xs min-w-[680px]">
+            <thead id="excel-sheet-thead"></thead>
+            <tbody id="excel-sheet-tbody" class="divide-y divide-[#22222B] text-neutral-200">
+              <tr><td class="py-8 text-center text-neutral-400">載入 Excel 參數表中...</td></tr>
+            </tbody>
+          </table>
+        </div>
       </div>
     </section>
 

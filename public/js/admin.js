@@ -5,6 +5,9 @@
   let landmarksCache = [];
   let driversCache = [];
   let penaltyLogsCache = [];
+  let systemSettingsCache = null;
+  let excelSheetsCache = [];
+  let activeExcelSheetName = '';
 
   function escapeHtml(str) {
     if (!str) return '';
@@ -37,6 +40,7 @@
     { key: 'drivers', btnId: 'admin-tab-drivers', panelId: 'admin-panel-drivers', onOpen: loadDriversRoster },
     { key: 'landmarks', btnId: 'admin-tab-landmarks', panelId: 'admin-panel-landmarks', onOpen: loadLandmarks },
     { key: 'regular', btnId: 'admin-tab-regular', panelId: 'admin-panel-regular', onOpen: loadRegularCustomers },
+    { key: 'settings', btnId: 'admin-tab-settings', panelId: 'admin-panel-settings', onOpen: () => loadSystemSettings(false) },
     { key: 'modules', btnId: 'admin-tab-modules', panelId: 'admin-panel-modules' },
   ];
 
@@ -305,9 +309,10 @@
         const id = btn.getAttribute('data-driver-id');
         const delta = Number(btn.getAttribute('data-pen-delta'));
         if (!id || !delta) return;
+        const unitAmt = Number(systemSettingsCache?.driverCancelPenaltyAmount ?? 100);
         const msg = delta > 0
-          ? '確定要手動補記該司機 +1 違規點（罰款 +$100）嗎？'
-          : '確定要審核撤銷該司機 1 違規點（罰款 -$100）嗎？';
+          ? `確定要手動補記該司機 +1 違規點（違約金 +NT$ ${unitAmt}）嗎？`
+          : `確定要審核撤銷該司機 1 違規點（違約金 -NT$ ${unitAmt}）嗎？`;
         if (!confirm(msg)) return;
         adjustDriverPoints(id, { penaltyDelta: delta });
       });
@@ -731,6 +736,229 @@
     }
   });
 
-  // 初始載入「今日訂單」
+  // ==============================================================
+  // 5. 系統參數設定與 Excel 定義規則表 (GET/PUT /api/admin/system-settings)
+  // ==============================================================
+  function updateCancelModalPreviewLive() {
+    const amount = Number(document.getElementById('set-cancel-amount')?.value ?? 100);
+    const points = Number(document.getElementById('set-cancel-points')?.value ?? 1);
+    const title = (document.getElementById('set-cancel-title')?.value || '').trim() || '確定要取消這筆訂單嗎？';
+    const tpl =
+      (document.getElementById('set-cancel-template')?.value || '').trim() ||
+      '此訂單已媒合成功，主動取消將記違規 {points} 點，並酌收取消違約金 NT$ {amount}。';
+
+    const rendered = tpl
+      .replace(/\{amount\}/g, String(isNaN(amount) ? 0 : amount))
+      .replace(/\{points\}/g, String(isNaN(points) ? 0 : points));
+
+    const prevTitle = document.getElementById('preview-cancel-modal-title');
+    const prevMsg = document.getElementById('preview-cancel-modal-msg');
+    if (prevTitle) prevTitle.textContent = title;
+    if (prevMsg) prevMsg.textContent = rendered;
+  }
+
+  function renderExcelSheetTabsAndTable() {
+    const tabsWrap = document.getElementById('excel-sheets-tabs');
+    const descEl = document.getElementById('excel-sheet-desc');
+    const theadEl = document.getElementById('excel-sheet-thead');
+    const tbodyEl = document.getElementById('excel-sheet-tbody');
+    if (!tabsWrap || !theadEl || !tbodyEl) return;
+
+    if (!excelSheetsCache.length) {
+      tabsWrap.innerHTML = '';
+      if (descEl) descEl.classList.add('hidden');
+      theadEl.innerHTML = '';
+      tbodyEl.innerHTML = '<tr><td class="py-8 text-center text-neutral-400">尚未偵測到 Excel 參數表內容</td></tr>';
+      return;
+    }
+
+    if (!activeExcelSheetName || !excelSheetsCache.some((s) => s.name === activeExcelSheetName)) {
+      activeExcelSheetName = excelSheetsCache[0].name;
+    }
+
+    tabsWrap.innerHTML = excelSheetsCache
+      .map((s) => {
+        const active = s.name === activeExcelSheetName;
+        return `
+          <button type="button" data-excel-sheet="${escapeHtml(s.name)}"
+            class="px-3.5 py-1.5 rounded-xl text-xs font-black transition cursor-pointer ${
+              active
+                ? 'bg-[#C7FF2E] text-[#0F0F0F] shadow-sm'
+                : 'bg-[#1D1D25] hover:bg-[#272732] text-neutral-300 border border-[#2D2D38]'
+            }">
+            ${escapeHtml(s.name)}
+          </button>
+        `;
+      })
+      .join('');
+
+    tabsWrap.querySelectorAll('[data-excel-sheet]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeExcelSheetName = btn.getAttribute('data-excel-sheet') || '';
+        renderExcelSheetTabsAndTable();
+      });
+    });
+
+    const currentSheet = excelSheetsCache.find((s) => s.name === activeExcelSheetName) || excelSheetsCache[0];
+    if (descEl) {
+      if (currentSheet.description) {
+        descEl.textContent = `📌 ${currentSheet.description}`;
+        descEl.classList.remove('hidden');
+      } else {
+        descEl.classList.add('hidden');
+      }
+    }
+
+    theadEl.innerHTML = `
+      <tr class="bg-[#1C1C23] border-b border-[#2A2A34] text-neutral-300 font-black">
+        ${(currentSheet.headers || []).map((h) => `<th class="py-3 px-3.5 whitespace-nowrap">${escapeHtml(h)}</th>`).join('')}
+      </tr>
+    `;
+
+    if (!currentSheet.rows || currentSheet.rows.length === 0) {
+      tbodyEl.innerHTML = `<tr><td colspan="${Math.max(1, (currentSheet.headers || []).length)}" class="py-8 text-center text-neutral-400">此頁籤目前無資料列</td></tr>`;
+      return;
+    }
+
+    tbodyEl.innerHTML = currentSheet.rows
+      .map((row) => {
+        const isSectionRow = row.filter(Boolean).length === 1 && row[0]?.startsWith('●');
+        if (isSectionRow) {
+          return `
+            <tr class="bg-[#1E1E27]">
+              <td colspan="${row.length}" class="py-2.5 px-3.5 font-black text-[#C7FF2E]">${escapeHtml(row[0])}</td>
+            </tr>
+          `;
+        }
+        return `
+          <tr class="hover:bg-[#1B1B22] transition">
+            ${row
+              .map((cell, idx) => {
+                const cls = idx === 0 ? 'font-bold text-white' : 'text-neutral-300';
+                return `<td class="py-2.5 px-3.5 align-top whitespace-pre-line ${cls}">${escapeHtml(cell || '—')}</td>`;
+              })
+              .join('')}
+          </tr>
+        `;
+      })
+      .join('');
+  }
+
+  async function loadSystemSettings(reloadExcel = false) {
+    try {
+      const res = await fetch(`/api/admin/system-settings${reloadExcel ? '?reloadExcel=true' : ''}`);
+      const data = await res.json();
+      if (!res.ok || !data.settings) return;
+
+      const s = data.settings;
+      systemSettingsCache = s;
+
+      const setVal = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.value = String(val ?? '');
+      };
+      setVal('set-cancel-amount', s.driverCancelPenaltyAmount);
+      setVal('set-cancel-points', s.driverCancelPenaltyPoints);
+      setVal('set-cancel-title', s.driverCancelModalTitle);
+      setVal('set-cancel-template', s.driverCancelModalTemplate);
+      setVal('set-city-base', s.cityBaseFare);
+      setVal('set-city-per-km', s.cityPerKmFare);
+      setVal('set-city-min', s.cityMinFare);
+      setVal('set-city-mountain', s.cityMountainSurcharge);
+      setVal('set-short-km', s.shortTripThresholdKm);
+      setVal('set-short-count', s.shortTripRewardCount);
+      setVal('set-short-discount', s.shortTripDiscountAmount);
+      setVal('set-dispatch-win', s.dispatchWindowSeconds);
+      setVal('set-res-lead', s.reservationLeadMinutes);
+
+      const updatedEl = document.getElementById('settings-last-updated');
+      if (updatedEl) {
+        const dt = s.updatedAt && new Date(s.updatedAt).getTime() > 0
+          ? new Date(s.updatedAt).toLocaleString('zh-TW', { hour12: false })
+          : '系統預設值';
+        updatedEl.textContent = `最後更新：${dt}`;
+      }
+
+      const penaltySub = document.getElementById('admin-penalty-rule-subtitle');
+      if (penaltySub) {
+        penaltySub.textContent = `目前設定：司機媒合成功後主動取消自動記 ${s.driverCancelPenaltyPoints} 點 / 違約金 NT$ ${s.driverCancelPenaltyAmount}（可於「⚙️ 系統參數與規則」隨時調整）`;
+      }
+
+      updateCancelModalPreviewLive();
+
+      if (data.excel) {
+        excelSheetsCache = data.excel.sheets || [];
+        const metaEl = document.getElementById('excel-source-meta');
+        if (metaEl) {
+          metaEl.textContent = data.excel.fileExists
+            ? `已載入 ${data.excel.fileName}（共 ${excelSheetsCache.length} 個規則頁籤）`
+            : `尚未找到 ${data.excel.fileName}，目前顯示內建規則表`;
+        }
+        renderExcelSheetTabsAndTable();
+      }
+    } catch (err) {
+      console.warn('[Admin Settings] 載入系統參數失敗:', err);
+    }
+  }
+
+  ['set-cancel-amount', 'set-cancel-points', 'set-cancel-title', 'set-cancel-template'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('input', updateCancelModalPreviewLive);
+  });
+
+  document.getElementById('btn-reload-excel-sheets')?.addEventListener('click', async () => {
+    await loadSystemSettings(true);
+    showCopyTooltip('🔄 已重新讀取 Excel 參數表');
+  });
+
+  document.getElementById('admin-system-settings-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const saveBtn = document.getElementById('btn-save-system-settings');
+    const statusEl = document.getElementById('admin-settings-status');
+    if (saveBtn) saveBtn.disabled = true;
+
+    const payload = {
+      driverCancelPenaltyAmount: Number(document.getElementById('set-cancel-amount')?.value),
+      driverCancelPenaltyPoints: Number(document.getElementById('set-cancel-points')?.value),
+      driverCancelModalTitle: document.getElementById('set-cancel-title')?.value?.trim(),
+      driverCancelModalTemplate: document.getElementById('set-cancel-template')?.value?.trim(),
+      cityBaseFare: Number(document.getElementById('set-city-base')?.value),
+      cityPerKmFare: Number(document.getElementById('set-city-per-km')?.value),
+      cityMinFare: Number(document.getElementById('set-city-min')?.value),
+      cityMountainSurcharge: Number(document.getElementById('set-city-mountain')?.value),
+      shortTripThresholdKm: Number(document.getElementById('set-short-km')?.value),
+      shortTripRewardCount: Number(document.getElementById('set-short-count')?.value),
+      shortTripDiscountAmount: Number(document.getElementById('set-short-discount')?.value),
+      dispatchWindowSeconds: Number(document.getElementById('set-dispatch-win')?.value),
+      reservationLeadMinutes: Number(document.getElementById('set-res-lead')?.value),
+    };
+
+    try {
+      const res = await fetch('/api/admin/system-settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || '儲存系統參數失敗');
+        return;
+      }
+      systemSettingsCache = data.settings;
+      await loadSystemSettings(false);
+      showCopyTooltip('✅ 系統參數已更新並立即生效');
+      if (statusEl) {
+        statusEl.textContent = `✅ 已儲存！目前取消違約金為 NT$ ${data.settings.driverCancelPenaltyAmount} / 記 ${data.settings.driverCancelPenaltyPoints} 點`;
+        statusEl.classList.remove('hidden');
+        setTimeout(() => statusEl.classList.add('hidden'), 3500);
+      }
+    } catch {
+      alert('網路異常，儲存失敗');
+    } finally {
+      if (saveBtn) saveBtn.disabled = false;
+    }
+  });
+
+  // 初始載入「今日訂單」並預抓目前系統參數（供司機計點確認視窗同步最新金額）
+  loadSystemSettings(false);
   activateAdminTab('today');
 })();

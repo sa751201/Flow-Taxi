@@ -10,7 +10,22 @@
     oaUrl: 'https://lin.ee/AOp42u7',
     dispatchPhone: '02-23456789',
     liffId: '',
+    driverCancelPenaltyAmount: 100,
+    driverCancelPenaltyPoints: 1,
+    driverCancelModalTitle: '確定要取消這筆訂單嗎？',
+    driverCancelModalMessage: '此訂單已媒合成功，主動取消將記違規 1 點，並酌收取消違約金 NT$ 100。',
   };
+
+  function syncDriverCancelModalCopy() {
+    const titleEl = document.getElementById('driver-cancel-modal-title');
+    const msgEl = document.getElementById('driver-cancel-modal-msg');
+    if (titleEl && config.driverCancelModalTitle) {
+      titleEl.textContent = config.driverCancelModalTitle;
+    }
+    if (msgEl && config.driverCancelModalMessage) {
+      msgEl.textContent = config.driverCancelModalMessage;
+    }
+  }
 
   // 司機身分狀態
   let currentDriver = {
@@ -256,6 +271,7 @@
           const oaBtn = document.getElementById('btn-trip-open-oa');
           if (oaBtn) oaBtn.href = config.oaUrl;
         }
+        syncDriverCancelModalCopy();
       }
     } catch (e) {
       console.warn('[Driver App] 載入 /api/config 失敗:', e);
@@ -2359,6 +2375,9 @@
   function openDriverCancelOrderModal(order) {
     if (!order || !order.id) return;
     pendingCancelOrder = order;
+    syncDriverCancelModalCopy();
+    // 開啟確認視窗時同步拉取最新後台設定（確保罰款金額／文案變更即時生效）
+    fetchConfig().catch(() => {});
     const modal = document.getElementById('driver-cancel-order-modal');
     if (modal) {
       modal.classList.remove('hidden');

@@ -1499,19 +1499,24 @@
          10. Driver Cancel Order Penalty Modal (司機取消訂單罰款確認)
          ============================================================== -->
     <div id="driver-cancel-order-modal" class="driver-modal-overlay hidden fixed inset-0 bg-black/80 flex items-center justify-center p-4">
-      <div class="driver-card rounded-3xl p-6 max-w-xs w-full text-center space-y-5 border border-rose-500/40">
+      <div class="driver-card rounded-3xl p-6 max-w-xs w-full text-center space-y-4 border border-rose-500/40">
         <div class="w-14 h-14 rounded-full bg-rose-500/15 border border-rose-500/40 text-rose-400 mx-auto flex items-center justify-center text-2xl">
           ⚠️
         </div>
-        <p id="driver-cancel-modal-msg" class="text-lg font-black text-[#F3F4F6] leading-snug">
-          媒合成功但取消，罰 100 元
-        </p>
+        <div class="space-y-2">
+          <h3 id="driver-cancel-modal-title" class="text-lg font-black text-[#F3F4F6] leading-snug">
+            確定要取消這筆訂單嗎？
+          </h3>
+          <p id="driver-cancel-modal-msg" class="text-sm font-semibold text-neutral-300 leading-relaxed">
+            此訂單已媒合成功，主動取消將記違規 1 點，並酌收取消違約金 NT$ 100。
+          </p>
+        </div>
         <div class="flex flex-col items-center gap-2.5 pt-1">
           <button id="btn-confirm-driver-cancel" type="button" class="w-fit px-8 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-500 active:scale-95 text-white text-base font-black shadow-lg transition cursor-pointer">
-            確認
+            確認取消
           </button>
           <button id="btn-abort-driver-cancel" type="button" class="w-fit px-8 py-2.5 rounded-2xl bg-[#222228] hover:bg-[#2C2C36] active:scale-95 text-neutral-200 border border-[#383844] text-base font-bold transition cursor-pointer">
-            取消
+            返回行程
           </button>
         </div>
       </div>
